@@ -5,6 +5,7 @@ Rodar: iniciar.bat  (ou: .venv\\Scripts\\python -m streamlit run app\\Assistente
 from __future__ import annotations
 
 import getpass
+import os
 import socket
 import sys
 from pathlib import Path
@@ -50,9 +51,25 @@ def ips_desta_maquina() -> set[str]:
 # Acesso pela rede (iniciar_rede.bat): quem abre de outro computador só consulta.
 # Incluir/excluir documentos fica só para quem está nesta máquina, e a auditoria
 # registra o IP de quem acessou (o usuário do Windows aqui é sempre o dono da máquina).
+def _cabecalho(nome: str) -> str | None:
+    try:
+        v = st.context.headers.get(nome)
+    except Exception:
+        return None
+    return v if isinstance(v, str) and v else None
+
+
 IP_VISITANTE = st.context.ip_address
 IP_VISITANTE = IP_VISITANTE if isinstance(IP_VISITANTE, str) else None  # None = localhost (e nos testes)
-LOCAL = IP_VISITANTE is None or IP_VISITANTE in ips_desta_maquina()
+# Pelo túnel (Cloudflare) a conexão chega como localhost; o IP real vem no cabeçalho.
+VIA_TUNEL = _cabecalho("Cf-Connecting-Ip") or _cabecalho("X-Forwarded-For")
+if VIA_TUNEL:
+    IP_VISITANTE = VIA_TUNEL.split(",")[0].strip()
+LOCAL = not VIA_TUNEL and (IP_VISITANTE is None or IP_VISITANTE in ips_desta_maquina())
+# iniciar_tunel.bat liga este modo: com o app exposto na internet, todos (inclusive
+# quem está nesta máquina) entram com senha e só consultam.
+if os.getenv("AGENTE_FINANCAS_MODO_PUBLICO") == "1":
+    LOCAL = False
 USUARIO = getpass.getuser() if LOCAL else f"rede:{IP_VISITANTE}"
 PODE_EDITAR = LOCAL and cfg.pode_adicionar(getpass.getuser())
 
@@ -85,6 +102,31 @@ st.markdown(
     "<div class='rodape'>Desenvolvido por Guilherme Batista Martins (Cast)</div>",
     unsafe_allow_html=True,
 )
+
+# ---------------------------------------------------------------------------- senha (acesso remoto)
+# Quem acessa de outro computador (rede ou túnel) precisa da senha APP_SENHA do .env.
+# Sem APP_SENHA configurada, o acesso remoto fica bloqueado.
+if not LOCAL and not st.session_state.get("_autenticado"):
+    import hmac
+
+    senha_app = os.getenv("APP_SENHA", "")
+    st.title("Assistente de Finanças")
+    if not senha_app:
+        st.error("Acesso remoto não liberado nesta máquina.")
+        st.stop()
+    with st.form("login"):
+        digitada = st.text_input("Senha de acesso", type="password")
+        if st.form_submit_button("Entrar", type="primary"):
+            tentativas = st.session_state.get("_tentativas", 0) + 1
+            st.session_state["_tentativas"] = tentativas
+            if tentativas > 5:
+                st.error("Muitas tentativas. Feche a página e tente mais tarde.")
+            elif hmac.compare_digest(digitada.encode(), senha_app.encode()):
+                st.session_state["_autenticado"] = True
+                st.rerun()
+            else:
+                st.error("Senha incorreta.")
+    st.stop()
 
 # ---------------------------------------------------------------------------- índice
 def atualizar_indice() -> None:
