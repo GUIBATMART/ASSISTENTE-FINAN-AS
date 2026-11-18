@@ -1,0 +1,26 @@
+# Configuração do Assistente de Finanças - CASSI
+# Reinicie o app depois de alterar este arquivo.
+
+[documentos]
+# Pasta com os PDFs (normativos, manuais, regras do setor). Subpastas também são lidas.
+# Pode ser uma pasta da rede, ex.: '\\Sdaprdfs144\query_financeiro$\AUTOMAÇÕES GUILHERME\documentacao'
+# Caminho relativo = relativo à pasta do app.
+pasta = 'documentos'
+# Quem pode adicionar PDFs pela tela (usuário do Windows, ex.: ['T063404051']).
+# Lista vazia = todos que usam o app.
+podem_adicionar = []
+
+[ia]
+# Modelo na Groq (precisa aceitar ferramentas/tool calling).
+# openai/gpt-oss-120b = o mais preciso disponível na conta; openai/gpt-oss-20b = mais rápido.
+modelo = 'openai/gpt-oss-120b'
+# Profundidade do raciocínio: low | medium | high
+# medium = bom equilíbrio entre precisão e tempo de resposta; high = mais cuidadoso e mais lento.
+esforco = 'medium'
+# Máximo de rodadas de consulta (busca/leitura) por pergunta.
+max_passos = 6
+
+[auditoria]
+# Grava data, usuário do Windows, pergunta e documentos consultados em dados/auditoria.jsonl
+# (a resposta não é gravada). Fica só nesta máquina.
+registrar_perguntas = true

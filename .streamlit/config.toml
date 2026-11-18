@@ -1,0 +1,17 @@
+# Segurança: o app só escuta na própria máquina e não envia telemetria.
+[server]
+address = "127.0.0.1"
+port = 8502                # 8501 fica para o app Verificação INSS (os dois podem rodar juntos)
+headless = true
+enableXsrfProtection = true
+fileWatcherType = "none"
+
+[browser]
+gatherUsageStats = false
+serverAddress = "localhost"
+
+[client]
+toolbarMode = "minimal"
+
+[theme]
+primaryColor = "#2B4592"   # azul da logo CASSI (mesmo do app Verificação INSS)
