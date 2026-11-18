@@ -5,6 +5,7 @@ Rodar: iniciar.bat  (ou: .venv\\Scripts\\python -m streamlit run app\\Assistente
 from __future__ import annotations
 
 import getpass
+import socket
 import sys
 from pathlib import Path
 
@@ -36,6 +37,24 @@ def config():
 
 
 cfg = config()
+
+
+@st.cache_resource
+def ips_desta_maquina() -> set[str]:
+    try:
+        return set(socket.gethostbyname_ex(socket.gethostname())[2])
+    except OSError:
+        return set()
+
+
+# Acesso pela rede (iniciar_rede.bat): quem abre de outro computador só consulta.
+# Incluir/excluir documentos fica só para quem está nesta máquina, e a auditoria
+# registra o IP de quem acessou (o usuário do Windows aqui é sempre o dono da máquina).
+IP_VISITANTE = st.context.ip_address
+IP_VISITANTE = IP_VISITANTE if isinstance(IP_VISITANTE, str) else None  # None = localhost (e nos testes)
+LOCAL = IP_VISITANTE is None or IP_VISITANTE in ips_desta_maquina()
+USUARIO = getpass.getuser() if LOCAL else f"rede:{IP_VISITANTE}"
+PODE_EDITAR = LOCAL and cfg.pode_adicionar(getpass.getuser())
 
 # ---------------------------------------------------------------------------- cabeçalho
 st.set_page_config(page_title="Assistente de Finanças · CASSI", layout="centered",
@@ -120,7 +139,7 @@ with st.sidebar:
     if aviso := st.session_state.pop("_aviso_indice", None):
         st.caption(aviso)
 
-    if cfg.pode_adicionar(getpass.getuser()):  # mesma permissão vale para excluir
+    if PODE_EDITAR:  # mesma permissão vale para excluir
         with st.expander("Adicionar documento", expanded=bool(st.session_state.get("_envio"))):
             n = st.session_state.setdefault("_upload_n", 0)  # trocar a chave limpa o campo após enviar
             enviados = st.file_uploader("PDFs para incluir na base", type=["pdf"], accept_multiple_files=True,
@@ -146,7 +165,7 @@ with st.sidebar:
                                + ". A busca não vai enxergar o conteúdo.")
 
     problemas =[d for d in docs if d.erro or (d.paginas and d.paginas_sem_texto == d.paginas)]
-    pode_editar = cfg.pode_adicionar(getpass.getuser())
+    pode_editar = PODE_EDITAR
     with st.expander(f"Lista de documentos ({len(docs)})",
                      expanded="_excluido" in st.session_state):
         if excluido := st.session_state.pop("_excluido", None):
@@ -255,7 +274,7 @@ conversa.append({"papel": "user", "texto": pergunta})
 with st.chat_message("user"):
     st.markdown(pergunta)
 
-usuario = getpass.getuser()
+usuario = USUARIO
 with st.chat_message("assistant"):
     if not usar_ia:  # ------------------------------------------------ busca local
         achados = indice.buscar(cfg.caminho_indice, pergunta, 10)

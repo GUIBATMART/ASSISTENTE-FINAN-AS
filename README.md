@@ -16,6 +16,16 @@ Usa a mesma identidade visual do app Verificação INSS: azul CASSI `#2B4592`, l
    e clique em **Atualizar base**.
 4. Faça a pergunta na caixa de texto. Há perguntas de exemplo na tela inicial.
 
+### Teste com colegas na rede interna
+
+`iniciar_rede.bat` abre o app para a rede da CASSI. Os colegas acessam por `http://NOME-DO-PC:8502`.
+Esse acesso não sai para a internet. Quem acessa de outro computador:
+
+- só consulta: incluir e excluir documentos fica só para quem está na máquina;
+- fica registrado na auditoria como `rede:<IP>`.
+
+O app fica no ar enquanto a janela estiver aberta. Para voltar ao uso só local, use `iniciar.bat`.
+
 ### Barra lateral
 
 - **Busca local (sem IA)**: mostra os trechos dos PDFs que contêm os termos, sem usar a IA.
