@@ -13,3 +13,6 @@ documentos/
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Documentação do projeto (sem dados pessoais nem números reais)
+!docs/*.pdf
