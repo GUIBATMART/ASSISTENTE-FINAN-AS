@@ -190,3 +190,14 @@ def test_titulo_e_acentos_de_pagina_em_latin1():
     leitor = web._Texto()
     leitor.feed(texto)
     assert leitor.titulo == "Decreto nº 6306" and leitor.texto() == "alíquota"
+
+
+def test_troca_colchetes_do_modelo_por_parenteses():
+    from agente_financas.agente import limpar_citacoes
+
+    assert limpar_citacoes("atende 720 mil【https://www.cassi.com.br/conheca/】.") == \
+        "atende 720 mil([cassi.com.br](https://www.cassi.com.br/conheca/))."
+    assert limpar_citacoes("4%【DE-01.0001 – Art. 9, p. 9】") == "4%(DE-01.0001 – Art. 9, p. 9)"
+    assert limpar_citacoes("x【blog.com](https://blog.com/a)【y】") == "x([blog.com](https://blog.com/a))(y)"
+    assert limpar_citacoes("ok【3†L1-L4】") == "ok(3)"
+    assert limpar_citacoes("sem nada (DE-07.0003, p. 3)") == "sem nada (DE-07.0003, p. 3)"
