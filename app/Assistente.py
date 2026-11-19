@@ -157,10 +157,23 @@ docs = indice.listar(cfg.caminho_indice) if cfg.caminho_indice.exists() else []
 with st.sidebar:
     st.divider()  # linha entre a logo e os botões
     usar_ia = cfg.tem_chave_api
+    usar_web = False
     if cfg.tem_chave_api:
-        usar_ia = not st.toggle("Busca local (sem IA)", help=(
+        # As duas opções não ficam ligadas ao mesmo tempo: ligar uma desliga a outra.
+        def _so_uma(ligada: str, outra: str) -> None:
+            if st.session_state.get(ligada):
+                st.session_state[outra] = False
+
+        usar_ia = not st.toggle("Busca local (sem IA)", key="modo_local",
+                                on_change=_so_uma, args=("modo_local", "modo_web"), help=(
             "Mostra os trechos dos documentos sem enviar nada para a IA. "
             "Útil para conferir onde um termo aparece."))
+        if cfg.web_habilitada:
+            usar_web = st.toggle("Pesquisa na web (multiagente)", key="modo_web",
+                                 on_change=_so_uma, args=("modo_web", "modo_local"), help=(
+                "Se a resposta não estiver nos documentos, um segundo agente pesquisa na internet "
+                "(DuckDuckGo) e mostra os links usados. Só os termos de busca saem para a internet, "
+                "sem dados pessoais; os trechos dos documentos internos não.")) and usar_ia
     else:
         st.info("Modo **Busca local**: sem GROQ_API_KEY no .env. Os documentos não saem desta máquina.")
 
@@ -279,12 +292,20 @@ historico_api: list[dict] = st.session_state.setdefault("historico_api", [])  # 
 por_caminho = {d.documento: d for d in docs}
 
 
-def mostrar_fontes(fontes: dict[str, list[int]]) -> None:
+def mostrar_fontes(fontes: dict[str, list[int]], links: dict[str, str] | None = None) -> None:
     """Painel com as páginas que o assistente REALMENTE leu (registro das ferramentas,
     não o que o texto da resposta diz)."""
-    if not fontes:
+    if not fontes and not links:
         return
     with st.expander("De onde veio esta informação", expanded=True):
+        if links:
+            st.markdown("**Na web** <span class='vencido'>fonte externa</span>", unsafe_allow_html=True)
+            for url, titulo in links.items():
+                site = url.split("/")[2] if url.count("/") >= 2 else url
+                st.markdown(f"[{titulo or site}]({url})  \n<span class='fonte'>{site}</span>",
+                            unsafe_allow_html=True)
+            if fontes:
+                st.markdown("**Nos documentos internos**")
         for caminho, pags in fontes.items():
             d = por_caminho.get(caminho)
             nome = d.nome if d else caminho
@@ -299,7 +320,7 @@ def mostrar_fontes(fontes: dict[str, list[int]]) -> None:
 for m in conversa:
     with st.chat_message(m["papel"]):
         st.markdown(m["texto"])
-        mostrar_fontes(m.get("fontes", {}))
+        mostrar_fontes(m.get("fontes", {}), m.get("links"))
 
 pergunta = None
 if not conversa:
@@ -351,10 +372,17 @@ with st.chat_message("assistant"):
                 status.write(f"Lendo {entrada.get('documento', '')}, p. {ini}" + (f"–{fim}" if fim != ini else ""))
             elif nome == "listar_documentos":
                 status.write("Listando documentos")
+            elif nome == "_inicio_web":
+                status.update(label="Não achei nos documentos. Pesquisando na web...")
+            elif nome == "pesquisar_web":
+                status.write(f"Pesquisando na web: *{entrada.get('consulta', '')}*")
+            elif nome == "abrir_pagina":
+                url = str(entrada.get("url", ""))
+                status.write(f"Abrindo {url.split('/')[2] if url.count('/') >= 2 else url}")
 
         agente = Agente(cfg)
         try:
-            r = agente.responder(historico_api, pergunta, ao_usar)  # em erro, o histórico não muda
+            r = agente.responder(historico_api, pergunta, ao_usar, web=usar_web)  # em erro, o histórico não muda
             status.update(label="Consulta concluída", state="complete")
         except Exception as e:
             status.update(label="Erro na consulta", state="error")
@@ -381,7 +409,7 @@ with st.chat_message("assistant"):
     desenhar_uso(registrar_uso(cfg.caminho_uso, r, agente.limite))
     fontes = {d: sorted(f.paginas) for d, f in r.fontes.items()}
     st.markdown(r.texto)
-    mostrar_fontes(fontes)
-    conversa.append({"papel": "assistant", "texto": r.texto, "fontes": fontes})
+    mostrar_fontes(fontes, r.links)
+    conversa.append({"papel": "assistant", "texto": r.texto, "fontes": fontes, "links": dict(r.links)})
     if cfg.registrar_perguntas:
-        registrar_auditoria(cfg.caminho_auditoria, usuario, pergunta, r, "ia")
+        registrar_auditoria(cfg.caminho_auditoria, usuario, pergunta, r, "ia_web" if usar_web else "ia")

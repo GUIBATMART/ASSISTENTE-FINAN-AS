@@ -20,6 +20,13 @@ esforco = 'medium'
 # Máximo de rodadas de consulta (busca/leitura) por pergunta.
 max_passos = 6
 
+[web]
+# Mostra a opção "Pesquisa na web (multiagente)" na barra lateral. Quando ligada pelo analista,
+# se a resposta não estiver nos documentos, um segundo agente pesquisa na internet (DuckDuckGo).
+# Só os termos de busca saem para a internet; os trechos dos documentos internos não.
+# false = esconde a opção.
+habilitada = true
+
 [auditoria]
 # Grava data, usuário do Windows, pergunta e documentos consultados em dados/auditoria.jsonl
 # (a resposta não é gravada). Fica só nesta máquina.

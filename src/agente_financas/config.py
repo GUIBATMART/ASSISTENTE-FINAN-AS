@@ -20,6 +20,7 @@ class Config:
     max_passos: int
     registrar_perguntas: bool
     podem_adicionar: tuple[str, ...] = ()
+    web_habilitada: bool = True
 
     def pode_adicionar(self, usuario: str) -> bool:
         return not self.podem_adicionar or usuario.lower() in {u.lower() for u in self.podem_adicionar}
@@ -67,4 +68,5 @@ def carregar_config(raiz: Path = RAIZ) -> Config:
         max_passos=int(c["ia"]["max_passos"]),
         registrar_perguntas=bool(c["auditoria"]["registrar_perguntas"]),
         podem_adicionar=tuple(c["documentos"].get("podem_adicionar", [])),
+        web_habilitada=bool(c.get("web", {}).get("habilitada", True)),
     )

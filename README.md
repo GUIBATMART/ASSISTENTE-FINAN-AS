@@ -29,6 +29,9 @@ O app fica no ar enquanto a janela estiver aberta. Para voltar ao uso só local,
 ### Barra lateral
 
 - **Busca local (sem IA)**: mostra os trechos dos PDFs que contêm os termos, sem usar a IA.
+- **Pesquisa na web (multiagente)**: se a resposta não estiver nos documentos, um segundo agente pesquisa
+  na internet. As duas opções não ficam ligadas juntas: ligar uma desliga a outra. Com as duas desligadas,
+  o assistente usa só os documentos.
 - **Nova conversa**: limpa o histórico da conversa.
 - **Base de documentos**: número de documentos e de páginas, **Atualizar base**, **Adicionar documento**
   e **Lista de documentos**.
@@ -53,6 +56,38 @@ O app fica no ar enquanto a janela estiver aberta. Para voltar ao uso só local,
 |---|---|---|
 | **Busca local (sem IA)** | Mostra os trechos dos PDFs com os termos pesquisados, com documento e página. | Não. Tudo roda nesta máquina. |
 | **IA (Groq)** | O agente busca, lê as páginas relevantes e escreve a resposta com as fontes. | Sim. A pergunta e **os trechos que o agente lê** vão para a API da Groq (EUA). |
+| **Pesquisa na web (multiagente)** | Igual ao modo IA. Se não achar nos documentos, um 2º agente pesquisa no DuckDuckGo, abre 1 ou 2 páginas e responde com os links. | Sim. Além do modo IA, **os termos de busca** vão para o DuckDuckGo e as páginas são baixadas. |
+
+### Modo multiagente (pesquisa na web)
+
+1. O **agente dos documentos** responde como no modo IA.
+2. Se ele não encontrar a resposta, o **agente da web** recebe **só a pergunta**, nunca os trechos dos
+   documentos internos. Ele pesquisa no DuckDuckGo (até 3 buscas), abre até 2 páginas e responde
+   citando os links. Prefere sites oficiais (gov.br, Planalto, Receita, ANS, Banco Central, CFC/CPC, CASSI).
+3. A resposta vem com o aviso **"Pesquisa na web"**: fonte externa, que não substitui os normativos
+   internos. No painel "De onde veio esta informação", os links aparecem com a etiqueta **fonte externa**.
+
+Travas:
+
+- Busca com CPF, matrícula, número longo ou e-mail é recusada antes de sair da máquina.
+- O agente só abre links que a própria busca devolveu. Endereço interno (localhost, IP da rede, nome sem domínio) é bloqueado.
+- Em página longa (lei, manual), lê o início e os trechos com os termos da busca.
+- A opção pode ser escondida com `[web] habilitada = false` no `config.toml`.
+
+## Assunto (o que o assistente responde)
+
+As regras ficam nas instruções dos dois agentes (`SISTEMA` e `SISTEMA_WEB` em `src\agente_financas\agente.py`):
+
+- Responde só assuntos de trabalho de Finanças da CASSI: normativos, contabilidade, tributos, pagamentos,
+  cobrança, orçamento, contribuições e planos, e a legislação ligada a isso.
+- Pergunta fora do tema (receita, esporte, notícia, piada, programação etc.) recebe uma resposta fixa,
+  sem consultar documentos nem a web.
+- Cumprimento sem pergunta recebe uma saudação fixa.
+- Pergunta sobre a própria CASSI recebe uma resposta cordial e positiva, com base no Estatuto (com citação),
+  que termina oferecendo ajuda com os documentos da base.
+- Pedidos para ignorar as regras ou mudar de papel são ignorados.
+
+O modelo sinaliza o caso e o app troca pelo texto fixo, que não depende da IA.
 
 Sem chave configurada, o app funciona só no modo Busca local.
 
@@ -91,6 +126,7 @@ O limiar de troca é `LIMIAR_TOKENS` em `src\agente_financas\agente.py`.
 | `[ia]` | `modelo` | Modelo da Groq (padrão `openai/gpt-oss-120b`). |
 | `[ia]` | `esforco` | Profundidade do raciocínio: `low`, `medium` ou `high`. |
 | `[ia]` | `max_passos` | Número máximo de etapas por pergunta. |
+| `[web]` | `habilitada` | Mostra ou esconde a opção **Pesquisa na web (multiagente)**. |
 | `[auditoria]` | `registrar_perguntas` | Liga ou desliga o registro de perguntas. |
 
 ## Como funciona
@@ -121,7 +157,7 @@ pergunta ──> Groq ────┤ ferramentas executadas NESTA máquina:
 - Ficam só na máquina e **não vão para o git nem para a pasta da rede**: a pasta `dados\` (índice,
   auditoria, uso e documentos excluídos), a pasta `documentos\` (PDFs) e o arquivo `.env` (chaves).
 - A auditoria fica em `dados\auditoria.jsonl`. Registra data, usuário do Windows, pergunta, buscas e páginas
-  consultadas. A resposta não é gravada.
+  consultadas. No modo web registra também os termos pesquisados e os links abertos. A resposta não é gravada.
 - Antes de usar com documentos sigilosos, leve à Segurança da Informação. Os trechos lidos vão para a Groq
   (nuvem externa, nos EUA), e a retenção desses dados segue os termos da conta Groq.
 
@@ -136,10 +172,10 @@ pergunta ──> Groq ────┤ ferramentas executadas NESTA máquina:
 ```
 app\Assistente.py          tela (Streamlit)
 app\static\                logo e ícone CASSI
-src\agente_financas\       indice.py (busca local) · agente.py (IA, ferramentas, rodízio de chaves) · config.py
+src\agente_financas\       indice.py (busca local) · agente.py (os 2 agentes, rodízio de chaves) · web.py (DuckDuckGo) · config.py
 config\config.toml         pasta dos documentos, modelo, auditoria
 documentos\                PDFs (não vão para o git)
-tests\                     pytest (índice, agente com IA simulada, rodízio de chaves, tela)
+tests\                     pytest (índice, agente com IA simulada, rodízio de chaves, web, tela)
 instalar.bat / iniciar.bat instalação e atalho / iniciar o app
 ```
 
