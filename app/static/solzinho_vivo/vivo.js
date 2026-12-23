@@ -21,7 +21,7 @@ css.textContent = `
 #sol-vivo .flutua{width:100%;height:100%;animation:solFlutua 3.2s ease-in-out infinite}
 #sol-vivo img{width:100%;height:100%;display:block;user-select:none;-webkit-user-drag:none;transition:transform .35s}
 #sol-vivo.grande{top:calc(50% - 300px);right:calc(50% - 170px);width:340px;height:340px;cursor:default}
-@media (max-width:640px){#sol-vivo:not(.grande){top:56px;right:12px;width:76px;height:76px}#sol-vivo.grande{top:calc(50% - 250px);right:calc(50% - 120px);width:240px;height:240px}}
+@media (max-width:640px){#sol-vivo:not(.grande){top:8px;right:10px;width:76px;height:76px}#sol-vivo.grande{top:calc(50% - 250px);right:calc(50% - 120px);width:240px;height:240px}}
 #sol-vivo.pensando .flutua{animation:solPensa 1.6s ease-in-out infinite}
 #sol-vivo.bocejando img{transform:scale(1.02,1.04)}
 #sol-vivo:not(.grande):hover img{transform:scale(1.08)}

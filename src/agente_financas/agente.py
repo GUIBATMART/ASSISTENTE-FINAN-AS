@@ -132,6 +132,10 @@ AVISO_WEB = ("> **Pesquisa na web.** Não encontrei a resposta nos documentos in
 
 
 # Como o agente dos documentos costuma dizer que não achou (dispara a pesquisa na web).
+# Pergunta sobre o próprio Solzinho (quem é, o que faz, como funciona): não há documento para ler,
+# então a resposta não leva o aviso de "nenhuma página lida".
+SOBRE_O_SOLZINHO = re.compile(r"solzinho|quem [ée] voc[êe]|o que voc[êe] (faz|sabe|pode)|como voc[êe] funciona"
+                              r"|seu nome|quem te (criou|fez|desenvolveu)|voc[êe] [ée] (um|uma|o|a) ")
 NAO_ACHOU = re.compile(r"n[ãa]o (foi |foram )?(encontr|localiz|identific)|n[ãa]o (consta|h[áa] (informa|men[çc])|est[áa] (presente|dispon))")
 
 
@@ -616,10 +620,11 @@ class Agente:
             nao_achou = not r.fontes or bool(NAO_ACHOU.search(texto[:500].lower()))
             if web and nao_achou:
                 texto = self._pesquisar_web(pergunta, texto, r, ao_usar_ferramenta)
-            elif not r.fontes and "não encontr" not in texto.lower():
+            elif not r.fontes and "não encontr" not in texto.lower() and not SOBRE_O_SOLZINHO.search(pergunta.lower()):
                 # Garantia: resposta sem nenhuma página lida não tem fonte verificável.
-                texto += ("\n\n**Atenção:** o assistente não leu nenhuma página para esta resposta. "
-                          "Trate-a como não confirmada e verifique nos documentos.")
+                # Em primeira pessoa: quem fala é o Solzinho.
+                texto += ("\n\n**Atenção:** eu não li nenhuma página dos documentos para esta resposta. "
+                          "Trate-a como não confirmada e confira nos documentos.")
         r.texto = limpar_citacoes(texto)
         historico += [{"role": "user", "content": pergunta}, {"role": "assistant", "content": r.texto}]
         return r

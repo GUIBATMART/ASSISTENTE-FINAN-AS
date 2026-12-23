@@ -123,6 +123,8 @@ st.markdown(
     # Campo escondido que recebe o áudio do microfone do Solzinho: some já no primeiro desenho da tela
     # (antes ficava visível até o script do Solzinho carregar).
     "[class*='st-key-sol_mic']{display:none!important;}"
+    # Streamlit Cloud: esconde os botões "Fork" e GitHub da barra de cima (o menu e a barra lateral continuam).
+    "[data-testid='stToolbarActions'],[data-testid='stToolbarActionButton'],.stToolbarActions{display:none!important;}"
     # Celular: título e convite menores; o título não passa por baixo do Solzinho do canto.
     "@media (max-width:640px){"
     "h1{font-size:1.65rem!important;line-height:1.2!important;padding-right:84px;}"
