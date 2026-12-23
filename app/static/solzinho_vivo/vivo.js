@@ -22,7 +22,7 @@ css.textContent = `
 #sol-vivo img{width:100%;height:100%;display:block;user-select:none;-webkit-user-drag:none;transition:transform .35s}
 #sol-vivo.grande{top:calc(50% - 300px);right:calc(50% - 170px);width:340px;height:340px;cursor:default}
 @media (max-width:640px){#sol-vivo:not(.grande){top:16px;right:10px;width:76px;height:76px}#sol-vivo.grande{top:calc(50% - 250px);right:calc(50% - 120px);width:240px;height:240px}
-  #sol-painel{top:calc(50% + 85px)}.sol-botoes{margin-top:22px!important}}
+  #sol-painel{top:calc(50% + 115px)}.sol-botoes{margin-top:22px!important}}
 #sol-vivo.pensando .flutua{animation:solPensa 1.6s ease-in-out infinite}
 #sol-vivo.bocejando img{transform:scale(1.02,1.04)}
 #sol-vivo:not(.grande):hover img{transform:scale(1.08)}
@@ -69,7 +69,7 @@ const painel = doc.createElement('div'); painel.id = 'sol-painel';
 const MIC_SVG = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>';
 painel.innerHTML = `<div id="sol-legenda"></div>
   <button id="sol-falar" title="Segure enquanto fala (ou segure a barra de espaço)">${MIC_SVG}</button>
-  <div id="sol-dica">Segure para falar</div>
+  <div id="sol-dica">Segure ou toque para falar</div>
   <div class="sol-botoes"><button id="sol-ver">Ver a resposta completa</button><button id="sol-fechar">Voltar para o canto</button></div>`;
 doc.body.append(fundo, sol, balao, painel);
 const img = sol.querySelector('img'), legenda = painel.querySelector('#sol-legenda');
@@ -333,35 +333,57 @@ async function responder(txt, pronta) {
 // pelo campo escondido do Streamlit (key sol_mic): o app manda para a Groq virar texto.
 let fluxo = null, gravador = null, pedacos = [], inicioGravacao = 0, enviando = false, tipoAudio = '';
 function campoAudio() { return doc.querySelector('[class*="st-key-sol_mic"] input[type=file]'); }
-function dicaPadrao() { dica.textContent = 'Segure para falar'; }
+function dicaPadrao() { dica.textContent = 'Segure ou toque para falar'; }
+// Celular: segurar ou tocar. Tocar e soltar rápido (ou o aviso de permissão do microfone interromper o
+// toque) deixa gravando até o próximo toque. O microfone é aberto a cada gravação: no iPhone, depois de
+// o Solzinho falar, o microfone reaproveitado ficava mudo e a gravação saía em silêncio.
+let modoToque = false, soltouCedo = false, tAutoParar;
+function pararFluxo() { if (fluxo) fluxo.getTracks().forEach(t => t.stop()); fluxo = null; }
+function entrarModoToque() { modoToque = true; dica.textContent = 'Estou ouvindo… toque de novo para enviar'; }
 async function comecarGravacao() {
   if (gravador || enviando || estado !== 'grande' || !temMic) return;
   calar(); limparBoca(); clearInterval(tLegenda); falando = false; ocupado = false;
-  botaoFalar.classList.add('gravando'); quadro('surpreso'); dica.textContent = 'Estou ouvindo… solte para enviar';
-  legenda.textContent = '';
+  botaoFalar.classList.add('gravando'); quadro('surpreso'); dica.textContent = 'Estou ouvindo…';
+  legenda.textContent = ''; modoToque = false; soltouCedo = false;
   try {
-    if (!fluxo || !fluxo.active) fluxo = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true}});
+    pararFluxo();
+    fluxo = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true}});
   } catch (e) {
     botaoFalar.classList.remove('gravando'); quadro('aberto');
     dica.textContent = 'Libere o microfone no navegador e tente de novo'; return;
   }
-  if (!botaoFalar.classList.contains('gravando')) return;          // soltou antes de liberar o microfone
+  if (!botaoFalar.classList.contains('gravando')) { pararFluxo(); return; }   // fechou a conversa enquanto isso
   // Edge/Chrome/Android gravam em webm; iPhone/iPad (Safari e Chrome do iOS) só em mp4.
   tipoAudio = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/aac'].find(t => MediaRecorder.isTypeSupported(t)) || '';
-  pedacos = []; gravador = tipoAudio ? new MediaRecorder(fluxo, {mimeType: tipoAudio}) : new MediaRecorder(fluxo);
-  gravador.ondataavailable = e => { if (e.data.size) pedacos.push(e.data); };
-  gravador.start(); inicioGravacao = performance.now(); quadro('aberto');
+  try {
+    pedacos = []; gravador = tipoAudio ? new MediaRecorder(fluxo, {mimeType: tipoAudio}) : new MediaRecorder(fluxo);
+    gravador.ondataavailable = e => { if (e.data.size) pedacos.push(e.data); };
+    gravador.start();
+  } catch (e) {
+    gravador = null; pararFluxo(); botaoFalar.classList.remove('gravando'); quadro('aberto');
+    dica.textContent = 'Este navegador não deixou gravar. Digite a pergunta na caixa.'; return;
+  }
+  inicioGravacao = performance.now(); quadro('aberto');
+  if (soltouCedo) entrarModoToque(); else dica.textContent = 'Estou ouvindo… solte para enviar';
+  clearTimeout(tAutoParar); tAutoParar = setTimeout(() => { if (gravador) pararGravacao(true); }, 30000);
+}
+function soltar() {                         // soltou o botão (ou o toque foi interrompido)
+  if (!botaoFalar.classList.contains('gravando') || modoToque) return;
+  if (!gravador) { soltouCedo = true; return; }                     // ainda abrindo o microfone
+  if (performance.now() - inicioGravacao < 600) { entrarModoToque(); return; }
+  pararGravacao(true);
 }
 function pararGravacao(enviar = true) {
-  botaoFalar.classList.remove('gravando');
+  botaoFalar.classList.remove('gravando'); clearTimeout(tAutoParar); modoToque = false;
   const g = gravador; gravador = null;
-  if (!g) { if (enviar) dicaPadrao(); return; }
-  const curto = performance.now() - inicioGravacao < 600;
+  if (!g) { pararFluxo(); if (enviar) dicaPadrao(); return; }
   g.onstop = () => {
+    pararFluxo();
     if (!enviar) return dicaPadrao();
-    if (curto) { dica.textContent = 'Segure o botão enquanto fala 😉'; setTimeout(dicaPadrao, 2500); return; }
     const tipo = (tipoAudio || (pedacos[0] && pedacos[0].type) || 'audio/webm').split(';')[0];
-    enviarAudio(new Blob(pedacos, {type: tipo}), tipo);
+    const blob = new Blob(pedacos, {type: tipo});
+    if (blob.size < 1500) { dica.textContent = 'Não ouvi nada 🤔 Fale perto do celular e tente de novo.'; setTimeout(dicaPadrao, 3500); return; }
+    enviarAudio(blob, tipo);
   };
   g.stop();
 }
@@ -379,8 +401,13 @@ function enviarAudio(blob, tipo = 'audio/webm') {
 function fimEnvio() { enviando = false; botaoFalar.classList.remove('enviando'); dicaPadrao(); }
 ['contextmenu', 'selectstart'].forEach(n => botaoFalar.addEventListener(n, e => e.preventDefault()));
 doc.addEventListener('selectstart', e => { if (estado === 'grande') e.preventDefault(); });
-botaoFalar.addEventListener('pointerdown', e => { e.preventDefault(); liberarVoz(); botaoFalar.setPointerCapture(e.pointerId); comecarGravacao(); });
-['pointerup', 'pointercancel', 'lostpointercapture'].forEach(n => botaoFalar.addEventListener(n, () => { if (botaoFalar.classList.contains('gravando')) pararGravacao(true); }));
+botaoFalar.addEventListener('pointerdown', e => {
+  e.preventDefault(); liberarVoz();
+  if (gravador && modoToque) { pararGravacao(true); return; }       // segundo toque: envia
+  try { botaoFalar.setPointerCapture(e.pointerId); } catch (x) {}
+  comecarGravacao();
+});
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach(n => botaoFalar.addEventListener(n, soltar));
 addEventListener('keydown', e => {
   if (e.code !== 'Space' || e.repeat || estado !== 'grande') return;
   e.preventDefault(); comecarGravacao();
