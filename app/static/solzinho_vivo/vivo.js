@@ -21,7 +21,7 @@ css.textContent = `
 #sol-vivo .flutua{width:100%;height:100%;animation:solFlutua 3.2s ease-in-out infinite}
 #sol-vivo img{width:100%;height:100%;display:block;user-select:none;-webkit-user-drag:none;transition:transform .35s}
 #sol-vivo.grande{top:calc(50% - 300px);right:calc(50% - 170px);width:340px;height:340px;cursor:default}
-@media (max-width:640px){#sol-vivo:not(.grande){top:8px;right:10px;width:76px;height:76px}#sol-vivo.grande{top:calc(50% - 250px);right:calc(50% - 120px);width:240px;height:240px}
+@media (max-width:640px){#sol-vivo:not(.grande){top:24px;right:10px;width:76px;height:76px}#sol-vivo.grande{top:calc(50% - 250px);right:calc(50% - 120px);width:240px;height:240px}
   #sol-painel{top:calc(50% + 85px)}.sol-botoes{margin-top:22px!important}}
 #sol-vivo.pensando .flutua{animation:solPensa 1.6s ease-in-out infinite}
 #sol-vivo.bocejando img{transform:scale(1.02,1.04)}
@@ -34,7 +34,7 @@ css.textContent = `
 #sol-balao::before{content:'';position:absolute;top:-7px;right:62px;border:7px solid transparent;border-top:0;border-bottom-color:#fff}
 #sol-balao.on{opacity:1;transform:none}
 /* celular: o Solzinho fica no alto, no lugar da barra do Streamlit; o balão vai à esquerda dele, acima do título */
-@media (max-width:640px){#sol-balao{top:26px;right:94px;max-width:150px;font-size:13px;padding:6px 11px;transform:translateX(6px)}
+@media (max-width:640px){#sol-balao{top:42px;right:94px;max-width:150px;font-size:13px;padding:6px 11px;transform:translateX(6px)}
   #sol-balao::before{top:calc(50% - 7px);right:-7px;border:7px solid transparent;border-right:0;border-left-color:#fff}
   #sol-balao.on{transform:none}}
 #sol-painel{position:fixed;z-index:1000003;left:50%;top:calc(50% + 45px);transform:translateX(-50%);width:min(720px,92vw);display:none;
