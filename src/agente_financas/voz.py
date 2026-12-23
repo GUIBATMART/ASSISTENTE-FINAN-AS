@@ -37,11 +37,39 @@ def transcrever(chaves: list[str], audio: bytes, nome: str = "pergunta.wav") -> 
         try:
             r = cliente.audio.transcriptions.create(
                 file=(nome, audio), model=MODELO_TRANSCRICAO, language="pt",
-                prompt=VOCABULARIO, temperature=0, response_format="json")
-            return (getattr(r, "text", None) or str(r)).strip()
+                prompt=VOCABULARIO, temperature=0, response_format="verbose_json")
+            return _so_fala(r)
         except groq.RateLimitError as e:
             ultimo_erro = e
     raise ultimo_erro  # type: ignore[misc]
+
+
+# Com áudio mudo ou só barulho, o Whisper "inventa": repete o vocabulário do prompt ou frases de
+# legenda de vídeo. Esses trechos são descartados (a tela pede para repetir a pergunta).
+_INVENTADO = re.compile(r"amara\.org|legenda|inscreva-se|^\W*(obrigad[oa]|tchau|valeu|\.+)\W*$", re.I)
+
+
+def _so_fala(r) -> str:
+    segmentos = getattr(r, "segments", None)
+    if segmentos is None and isinstance(r, dict):
+        segmentos = r.get("segments")
+    if segmentos:
+        partes = []
+        for seg in segmentos:
+            g = seg if isinstance(seg, dict) else vars(seg)
+            if g.get("no_speech_prob", 0) > 0.6 or (g.get("no_speech_prob", 0) > 0.3 and g.get("avg_logprob", 0) < -1):
+                continue  # trecho sem fala
+            partes.append(str(g.get("text", "")))
+        texto = " ".join(p.strip() for p in partes).strip()
+    else:
+        texto = (getattr(r, "text", None) or (r.get("text") if isinstance(r, dict) else None) or "").strip()
+    if not texto or _INVENTADO.search(texto):
+        return ""
+    termos = {t.strip(" .").lower() for t in VOCABULARIO.split(",")}
+    pedacos = [t.strip(" .").lower() for t in re.split(r"[,.]", texto) if t.strip(" .")]
+    if pedacos and sum(p in termos for p in pedacos) / len(pedacos) >= 0.6:
+        return ""  # repetiu a lista de vocabulário
+    return texto
 
 
 # (DE-07.0003 – Regulamento..., Art. 5º, p. 3) / ([site](url)) / (p. 3): citações não são faladas.

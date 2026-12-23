@@ -414,7 +414,16 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => { if (e.code === 'Space' && estado === 'grande') { e.preventDefault(); pararGravacao(true); } });
 
-sol.addEventListener('click', () => { liberarVoz(); abrir(); });
+// Pede a permissão do microfone já no toque que abre o Solzinho (e não na primeira gravação, quando o
+// aviso do navegador interrompia o "segurar para falar"). Fecha o microfone logo em seguida.
+let micLiberado = false;
+function pedirMicrofone() {
+  if (micLiberado || !temMic || !navigator.mediaDevices) return;
+  navigator.mediaDevices.getUserMedia({audio: true})
+    .then(f => { micLiberado = true; f.getTracks().forEach(t => t.stop()); })
+    .catch(() => { dica.textContent = 'Libere o microfone no navegador para falar comigo'; });
+}
+sol.addEventListener('click', () => { liberarVoz(); pedirMicrofone(); abrir(); });
 fundo.addEventListener('click', fechar);
 painel.querySelector('#sol-fechar').addEventListener('click', fechar);
 painel.querySelector('#sol-ver').addEventListener('click', verResposta);

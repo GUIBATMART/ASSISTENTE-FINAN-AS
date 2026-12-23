@@ -135,7 +135,9 @@ st.markdown(
     "[data-testid='stBottomBlockContainer']{padding-bottom:4.6rem;}"
     # Avisos "Running..." / "Connecting..." do Streamlit: à esquerda do Solzinho do canto, abaixo do balão dele.
     "[data-testid='stStatusWidget'],[data-testid='stConnectionStatus']{position:fixed!important;top:64px;right:96px;"
-    "left:auto!important;z-index:1000001;}}</style>"
+    "left:auto!important;z-index:1000001;}"
+    # Faixa do cabeçalho (logo da CASSI e botão da barra lateral) mais grossa, sem mudar o lugar das coisas.
+    "[data-testid='stHeader']{height:4.6rem!important;min-height:4.6rem!important;}}</style>"
     "<div class='rodape'>Desenvolvido por Guilherme Batista Martins (Cast)</div>",
     unsafe_allow_html=True,
 )
