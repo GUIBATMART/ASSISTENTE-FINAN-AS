@@ -20,7 +20,7 @@ import json  # noqa: E402
 import groq  # noqa: E402
 import streamlit as st  # noqa: E402
 
-from agente_financas import indice, voz  # noqa: E402
+from agente_financas import acesso, indice, voz  # noqa: E402
 from agente_financas.agente import Agente, ler_uso, registrar_auditoria, registrar_uso  # noqa: E402
 from agente_financas.config import carregar_config  # noqa: E402
 
@@ -127,7 +127,7 @@ st.markdown(
     "[data-testid='stToolbarActions'],[data-testid='stToolbarActionButton'],.stToolbarActions{display:none!important;}"
     # Celular: título e convite menores; o título não passa por baixo do Solzinho do canto.
     "@media (max-width:640px){"
-    "h1{font-size:1.65rem!important;line-height:1.2!important;padding-right:84px;}"
+    "h1{font-size:1.65rem!important;line-height:1.2!important;padding-right:84px;margin-top:.8rem!important;}"
     ".aviso-inicio{padding:1rem 1.1rem;font-size:.98rem;}"
     ".aviso-inicio .ai-titulo{font-size:1.2rem;}"
     # O Streamlit Cloud põe o selo dele no canto de baixo: caixa de pergunta e rodapé sobem para não ficar por baixo.
@@ -140,6 +140,13 @@ st.markdown(
 # ---------------------------------------------------------------------------- senha (acesso remoto)
 # Quem acessa de outro computador (rede ou túnel) precisa da senha APP_SENHA do .env.
 # Sem APP_SENHA configurada, o acesso remoto fica bloqueado.
+# Depois da senha certa, o navegador guarda um cookie de acesso (7 dias): o F5 não pede a senha de novo.
+if not LOCAL and not st.session_state.get("_autenticado"):
+    try:
+        if acesso.valido(os.getenv("APP_SENHA", ""), st.context.cookies.get(acesso.COOKIE)):
+            st.session_state["_autenticado"] = True
+    except Exception:
+        pass
 if not LOCAL and not st.session_state.get("_autenticado"):
     import hmac
 
@@ -157,10 +164,18 @@ if not LOCAL and not st.session_state.get("_autenticado"):
                 st.error("Muitas tentativas. Feche a página e tente mais tarde.")
             elif hmac.compare_digest(digitada.encode(), senha_app.encode()):
                 st.session_state["_autenticado"] = True
+                st.session_state["_gravar_acesso"] = acesso.gerar(senha_app)
                 st.rerun()
             else:
                 st.error("Senha incorreta.")
+    # Solzinho vivo embaixo do quadro de senha (flutua, pisca, sorri e boceja).
+    SOL_SENHA = RAIZ / "app" / "static" / "solzinho_vivo" / "senha.html"
+    if SOL_SENHA.exists():
+        st.html(SOL_SENHA.read_text(encoding="utf-8"), unsafe_allow_javascript=True)
     st.stop()
+if token := st.session_state.pop("_gravar_acesso", None):
+    st.html(f"<script>document.cookie='{acesso.COOKIE}={token}; Max-Age={acesso.DIAS * 86400}; Path=/; SameSite=Lax'"
+            "+(location.protocol==='https:'?'; Secure':'');</script>", unsafe_allow_javascript=True)
 
 
 # ---------------------------------------------------------------------------- Solzinho vivo

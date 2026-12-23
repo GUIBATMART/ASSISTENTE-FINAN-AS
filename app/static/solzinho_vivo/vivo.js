@@ -32,6 +32,10 @@ css.textContent = `
   text-align:center;padding:8px 13px;border-radius:14px;box-shadow:0 3px 14px #2b459233;opacity:0;transform:translateY(-6px);transition:.35s;pointer-events:none}
 #sol-balao::before{content:'';position:absolute;top:-7px;right:62px;border:7px solid transparent;border-top:0;border-bottom-color:#fff}
 #sol-balao.on{opacity:1;transform:none}
+/* celular: o Solzinho fica no alto, no lugar da barra do Streamlit; o balão vai à esquerda dele, acima do título */
+@media (max-width:640px){#sol-balao{top:26px;right:94px;max-width:150px;font-size:13px;padding:6px 11px;transform:translateX(6px)}
+  #sol-balao::before{top:calc(50% - 7px);right:-7px;border:7px solid transparent;border-right:0;border-left-color:#fff}
+  #sol-balao.on{transform:none}}
 #sol-painel{position:fixed;z-index:1000003;left:50%;top:calc(50% + 45px);transform:translateX(-50%);width:min(720px,92vw);display:none;
   flex-direction:column;align-items:center;gap:10px;font-family:'Source Sans',sans-serif}
 #sol-painel.on{display:flex}
