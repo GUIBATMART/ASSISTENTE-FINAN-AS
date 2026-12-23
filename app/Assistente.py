@@ -134,10 +134,10 @@ st.markdown(
     ".rodape{text-align:left;padding:.3rem 1rem;bottom:2.6rem;background:transparent;}"
     "[data-testid='stBottomBlockContainer']{padding-bottom:4.6rem;}"
     # Avisos "Running..." / "Connecting..." do Streamlit: à esquerda do Solzinho do canto, abaixo do balão dele.
-    "[data-testid='stStatusWidget'],[data-testid='stConnectionStatus']{position:fixed!important;top:80px;right:96px;"
+    "[data-testid='stStatusWidget'],[data-testid='stConnectionStatus']{position:fixed!important;top:72px;right:96px;"
     "left:auto!important;z-index:1000001;}"
     # Cabeçalho (logo da CASSI e botão da barra lateral) um pouco mais baixo.
-    "[data-testid='stHeader']{top:16px!important;}}</style>"
+    "[data-testid='stHeader']{top:8px!important;}}</style>"
     "<div class='rodape'>Desenvolvido por Guilherme Batista Martins (Cast)</div>",
     unsafe_allow_html=True,
 )
