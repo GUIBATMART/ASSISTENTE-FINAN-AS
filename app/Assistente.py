@@ -132,7 +132,10 @@ st.markdown(
     ".aviso-inicio .ai-titulo{font-size:1.2rem;}"
     # O Streamlit Cloud põe o selo dele no canto de baixo: caixa de pergunta e rodapé sobem para não ficar por baixo.
     ".rodape{text-align:left;padding:.3rem 1rem;bottom:2.6rem;background:transparent;}"
-    "[data-testid='stBottomBlockContainer']{padding-bottom:4.6rem;}}</style>"
+    "[data-testid='stBottomBlockContainer']{padding-bottom:4.6rem;}"
+    # Avisos "Running..." / "Connecting..." do Streamlit: à esquerda do Solzinho do canto, abaixo do balão dele.
+    "[data-testid='stStatusWidget'],[data-testid='stConnectionStatus']{position:fixed!important;top:64px;right:96px;"
+    "left:auto!important;z-index:1000001;}}</style>"
     "<div class='rodape'>Desenvolvido por Guilherme Batista Martins (Cast)</div>",
     unsafe_allow_html=True,
 )
