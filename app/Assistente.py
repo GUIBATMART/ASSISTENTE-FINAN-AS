@@ -127,7 +127,7 @@ st.markdown(
     "[data-testid='stToolbarActions'],[data-testid='stToolbarActionButton'],.stToolbarActions{display:none!important;}"
     # Celular: título e convite menores; o título não passa por baixo do Solzinho do canto.
     "@media (max-width:640px){"
-    "h1{font-size:1.65rem!important;line-height:1.2!important;padding-right:84px;margin-top:.8rem!important;}"
+    "h1{font-size:1.65rem!important;line-height:1.2!important;padding-right:84px;margin-top:1.8rem!important;}"
     ".aviso-inicio{padding:1rem 1.1rem;font-size:.98rem;}"
     ".aviso-inicio .ai-titulo{font-size:1.2rem;}"
     # O Streamlit Cloud põe o selo dele no canto de baixo: caixa de pergunta e rodapé sobem para não ficar por baixo.
