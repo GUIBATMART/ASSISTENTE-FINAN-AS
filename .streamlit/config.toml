@@ -1,0 +1,14 @@
+[server]
+headless = true
+fileWatcherType = "none"
+# Serve app/static em /app/static (quadros e script do Solzinho vivo).
+enableStaticServing = true
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+
+[theme]
+primaryColor = "#2B4592"

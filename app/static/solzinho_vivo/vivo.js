@@ -1,0 +1,310 @@
+/* Solzinho vivo: fica no canto superior direito flutuando, piscando e bocejando sozinho.
+   Clicando nele, cresce para o meio da tela (modo conversa): ouve pelo microfone (segurar o botão ou a barra
+   de espaço enquanto fala) e fala a resposta, com legenda só do trecho que está falando.
+   Voz: Microsoft Antônio Online (Natural) do Edge, tom 2, velocidade 1,4.
+   O app manda comandos com solVivo.cmd({id, tipo, texto}): pensar | responder | erro.
+   Injetado pelo app/Assistente.py (st.html); roda uma vez só por página. */
+(() => {
+if (window.solVivo) return;
+const BASE = '/app/static/solzinho_vivo/';
+const Q = ['aberto','meio','fechado','pisca','feliz','surpreso','boceja1','boceja2','sono','fala1','fala2','fala3','fala4','fala5'];
+const cache = {}; Q.forEach(n => { const i = new Image(); i.src = BASE + n + '.webp'; cache[n] = i; });
+const doc = document;
+
+const css = doc.createElement('style');
+css.textContent = `
+#sol-fundo{position:fixed;inset:0;background:rgba(20,30,70,.5);opacity:0;pointer-events:none;transition:opacity .5s;z-index:1000001}
+#sol-fundo.on{opacity:1;pointer-events:auto}
+#sol-vivo{position:fixed;z-index:1000002;top:64px;right:26px;width:112px;height:112px;cursor:pointer;
+  transition:top .7s cubic-bezier(.3,1.3,.5,1),right .7s cubic-bezier(.3,1.3,.5,1),width .7s cubic-bezier(.3,1.3,.5,1),height .7s cubic-bezier(.3,1.3,.5,1)}
+#sol-vivo .flutua{width:100%;height:100%;animation:solFlutua 3.2s ease-in-out infinite}
+#sol-vivo img{width:100%;height:100%;display:block;user-select:none;-webkit-user-drag:none;transition:transform .35s}
+#sol-vivo.grande{top:calc(50% - 300px);right:calc(50% - 170px);width:340px;height:340px;cursor:default}
+#sol-vivo.pensando .flutua{animation:solPensa 1.6s ease-in-out infinite}
+#sol-vivo.bocejando img{transform:scale(1.02,1.04)}
+#sol-vivo:not(.grande):hover img{transform:scale(1.08)}
+@keyframes solFlutua{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-9px) rotate(2deg)}}
+@keyframes solPensa{0%,100%{transform:rotate(-7deg)}50%{transform:rotate(7deg) translateY(-4px)}}
+/* balão embaixo do Solzinho (ao lado dele cobria o título da página) */
+#sol-balao{position:fixed;z-index:1000002;top:184px;right:14px;max-width:190px;background:#fff;color:#2b4592;font:600 14px 'Source Sans',sans-serif;
+  text-align:center;padding:8px 13px;border-radius:14px;box-shadow:0 3px 14px #2b459233;opacity:0;transform:translateY(-6px);transition:.35s;pointer-events:none}
+#sol-balao::before{content:'';position:absolute;top:-7px;right:62px;border:7px solid transparent;border-top:0;border-bottom-color:#fff}
+#sol-balao.on{opacity:1;transform:none}
+#sol-painel{position:fixed;z-index:1000003;left:50%;top:calc(50% + 45px);transform:translateX(-50%);width:min(720px,92vw);display:none;
+  flex-direction:column;align-items:center;gap:10px;font-family:'Source Sans',sans-serif}
+#sol-painel.on{display:flex}
+#sol-legenda{background:#fff;color:#111;border:1px solid #d9dce3;box-shadow:0 4px 14px #0002;border-radius:12px;padding:8px 16px;max-width:100%;box-sizing:border-box;text-align:center;
+  font-size:19px;font-weight:600;line-height:1.35;min-height:26px}
+#sol-legenda:empty{visibility:hidden}
+#sol-falar{width:78px;height:78px;border-radius:50%;border:0;cursor:pointer;background:#fff;color:#2b4592;box-shadow:0 4px 18px #0004;
+  display:flex;align-items:center;justify-content:center;touch-action:none;user-select:none;transition:transform .15s,background .15s}
+#sol-falar svg{width:34px;height:34px;pointer-events:none}
+#sol-falar:hover{transform:scale(1.05)}
+#sol-falar.gravando{background:#d93a3a;color:#fff;transform:scale(1.12);animation:solPulso 1s ease-in-out infinite}
+#sol-falar.enviando{background:#e4e9f7;cursor:wait}
+@keyframes solPulso{0%,100%{box-shadow:0 0 0 0 #d93a3a88}50%{box-shadow:0 0 0 16px #d93a3a00}}
+#sol-dica{color:#fff;font-size:13px;font-weight:600;text-shadow:0 1px 2px #0008;margin-top:-4px}
+#sol-painel.sem-mic #sol-falar,#sol-painel.sem-mic #sol-dica{display:none}
+.sol-botoes{display:flex;gap:10px;margin-top:40px}
+.sol-botoes button{border:0;border-radius:22px;padding:9px 18px;font:600 15px 'Source Sans',sans-serif;cursor:pointer;background:#fff;color:#2b4592}
+/* campo do Streamlit que recebe o áudio gravado aqui: sempre escondido */
+[class*="st-key-sol_mic"]{display:none!important}
+`;
+doc.head.appendChild(css);
+
+const fundo = doc.createElement('div'); fundo.id = 'sol-fundo';
+const sol = doc.createElement('div'); sol.id = 'sol-vivo'; sol.title = 'Clique para conversar com o Solzinho';
+sol.innerHTML = `<div class="flutua"><img alt="Solzinho" src="${BASE}aberto.webp"></div>`;
+const balao = doc.createElement('div'); balao.id = 'sol-balao';
+const painel = doc.createElement('div'); painel.id = 'sol-painel';
+const MIC_SVG = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>';
+painel.innerHTML = `<div id="sol-legenda"></div>
+  <button id="sol-falar" title="Segure enquanto fala (ou segure a barra de espaço)">${MIC_SVG}</button>
+  <div id="sol-dica">Segure para falar</div>
+  <div class="sol-botoes"><button id="sol-ver">Ver a resposta completa</button><button id="sol-fechar">Voltar para o canto</button></div>`;
+doc.body.append(fundo, sol, balao, painel);
+const img = sol.querySelector('img'), legenda = painel.querySelector('#sol-legenda');
+const botaoFalar = painel.querySelector('#sol-falar'), dica = painel.querySelector('#sol-dica');
+
+let estado = 'canto', ocupado = false, falando = false, esperando = false;
+const espera = ms => new Promise(r => setTimeout(r, ms));
+const rand = (a, b) => a + Math.random() * (b - a);
+const pega = l => l[Math.floor(Math.random() * l.length)];
+const quadro = n => { img.src = cache[n].src; };
+
+// ---------------------------------------------------------------- vida própria
+async function piscar(dupla) {
+  if (ocupado) return; ocupado = true;
+  for (let k = 0; k < (dupla ? 2 : 1); k++) {
+    quadro('meio'); await espera(60); quadro('fechado'); await espera(110); quadro('meio'); await espera(60); quadro('aberto');
+    if (dupla) await espera(160);
+  }
+  ocupado = false;
+}
+async function bocejar() {
+  if (ocupado || falando || esperando) return; ocupado = true;
+  if (estado === 'canto') mostrarBalao('Aaahhh… 🥱', 2600);
+  quadro('meio'); await espera(250); quadro('boceja1'); await espera(300);
+  sol.classList.add('bocejando'); quadro('boceja2'); await espera(1500);
+  sol.classList.remove('bocejando'); quadro('boceja1'); await espera(250); quadro('sono'); await espera(700);
+  quadro('meio'); await espera(150); quadro('aberto'); ocupado = false;
+}
+async function expressao(nome, ms) {
+  if (ocupado || falando) return; ocupado = true; quadro(nome); await espera(ms); quadro('aberto'); ocupado = false;
+}
+let tBalao;
+function mostrarBalao(txt, ms) {
+  balao.textContent = txt; balao.classList.add('on'); clearTimeout(tBalao);
+  tBalao = setTimeout(() => balao.classList.remove('on'), ms);
+}
+(async () => { while (true) {             // pisca a cada 2,5–6 s; às vezes sorri ou pisca um olho
+  await espera(rand(2500, 6000)); if (falando) continue;
+  const r = Math.random();
+  if (r < .12 && !esperando) expressao('feliz', rand(900, 1500)); else if (r < .18 && !esperando) expressao('pisca', 450); else piscar(r > .85);
+}})();
+(async () => { await espera(rand(9000, 15000)); while (true) { bocejar(); await espera(rand(25000, 50000)); } })();
+const DICAS = ['Posso ajudar? Clique em mim! ☀️', 'Pode perguntar falando: clique em mim 🎤', 'Tô por aqui! 😊'];
+(async () => { await espera(rand(15000, 25000)); while (true) {
+  if (estado === 'canto' && !ocupado && !esperando) mostrarBalao(pega(DICAS), 3500); await espera(rand(50000, 90000)); } })();
+sol.addEventListener('mouseenter', () => { if (estado === 'canto') expressao('feliz', 1000); });
+
+// ---------------------------------------------------------------- voz com boca sincronizada
+const TAXA = 1.4, MS_SILABA = 175 / TAXA;   // ~125 ms por sílaba
+let voz = null;
+function acharVoz() {
+  const vs = speechSynthesis.getVoices();
+  voz = vs.find(v => /ant[oô]nio/i.test(v.name) && /online/i.test(v.name)) || vs.find(v => v.lang === 'pt-BR') || null;
+}
+speechSynthesis.onvoiceschanged = acharVoz; acharVoz();
+let tBoca = [], tReserva;
+function limparBoca() { tBoca.forEach(clearTimeout); tBoca = []; clearInterval(tReserva); }
+function abertura(v) {
+  v = v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return v.includes('a') ? 'fala5' : /[eo]/.test(v) ? 'fala3' : 'fala2';
+}
+function silabas(p) {
+  p = p.toLowerCase().replace(/[^a-zà-ú0-9]/g, '');
+  if (/^\d+$/.test(p)) return Array(Math.min(6, p.length * 2)).fill('a');
+  const g = p.match(/[aeiouáéíóúâêôãõàü]+/g); return g && g.length ? g : ['e'];
+}
+function animarPalavra(palavra) {           // abre e fecha uma vez por sílaba; fecha entre as palavras
+  limparBoca(); const s = silabas(palavra);
+  s.forEach((v, i) => {
+    tBoca.push(setTimeout(() => quadro(abertura(v)), i * MS_SILABA));
+    tBoca.push(setTimeout(() => quadro('fala1'), (i + .6) * MS_SILABA));
+  });
+  tBoca.push(setTimeout(() => quadro('aberto'), s.length * MS_SILABA));
+}
+// Legenda: o texto é dividido em trechos curtos (até ~70 letras, cortando de preferência na pontuação);
+// aparece só o trecho que está sendo falado.
+function trechos(txt) {
+  const out = []; const re = /\S+/g; let m, ini = 0, fim = 0, atual = '';
+  while ((m = re.exec(txt))) {
+    const w = m[0];
+    if (atual && (atual.length + 1 + w.length > 70 || /[.!?;:]$/.test(atual) && atual.length > 28)) {
+      out.push({ini, fim, texto: atual}); atual = ''; }
+    if (!atual) ini = m.index;
+    atual = atual ? atual + ' ' + w : w; fim = m.index + w.length;
+  }
+  if (atual) out.push({ini, fim, texto: atual});
+  return out;
+}
+let tLegenda;
+function mostrarTrecho(t) { if (legenda.textContent !== t) legenda.textContent = t; }
+// Promessa da fala em andamento: a resposta espera a frase de espera terminar em vez de cortá-la.
+let falaAtual = Promise.resolve();
+function terminarFalaAtual() { return Promise.race([falaAtual, espera(20000)]); }   // limite: nunca trava a resposta
+function falar(txt) {
+  return falaAtual = new Promise(fim => {
+    speechSynthesis.cancel(); limparBoca(); clearInterval(tLegenda);
+    if (!txt) return fim();
+    const partes = trechos(txt); let parte = 0;
+    mostrarTrecho(partes[0] ? partes[0].texto : '');
+    const u = new SpeechSynthesisUtterance(txt);
+    if (voz) { u.voice = voz; u.lang = voz.lang; } else u.lang = 'pt-BR';
+    u.pitch = 2; u.rate = TAXA;
+    let avisou = false;
+    u.onstart = () => {
+      falando = true; ocupado = true; quadro('aberto');
+      setTimeout(() => { if (!avisou && falando) {
+        tReserva = setInterval(() => quadro(pega(['fala2','fala3','fala5','fala1'])), MS_SILABA);
+        // sem avisos de palavra: troca o trecho da legenda pelo tempo estimado de fala
+        tLegenda = setInterval(() => { if (parte < partes.length - 1) mostrarTrecho(partes[++parte].texto); }, 70 * 1000 / (14 * TAXA));
+      } }, 700);
+    };
+    u.onboundary = e => {
+      if (e.name && e.name !== 'word') return;
+      avisou = true; clearInterval(tReserva); clearInterval(tLegenda);
+      while (parte < partes.length - 1 && e.charIndex >= partes[parte + 1].ini) parte++;
+      mostrarTrecho(partes[parte].texto);
+      animarPalavra(e.charLength ? txt.substr(e.charIndex, e.charLength) : ((txt.slice(e.charIndex).match(/^\S+/) || [''])[0]));
+    };
+    const acabou = () => { limparBoca(); clearInterval(tLegenda); falando = false; ocupado = false; quadro(esperando ? 'meio' : 'feliz');
+      setTimeout(() => { if (!falando && !esperando) quadro('aberto'); }, 800); fim(); };
+    u.onend = acabou; u.onerror = acabou;
+    speechSynthesis.speak(u);
+  });
+}
+
+// ---------------------------------------------------------------- modo conversa
+const ESPERA = ['Só um momento, vou verificar na documentação.', 'Só um segundo, estou verificando...', 'Deixa eu dar uma olhada nos normativos.',
+  'Boa pergunta! Já estou procurando.', 'Estou consultando os documentos, já te respondo.', 'Hum, deixa eu conferir isso direitinho.',
+  'Um instante, estou lendo as páginas certas.'];
+const QUASE = ['Quase lá, estou montando a resposta.', 'Tô conferindo os detalhes pra não te passar nada errado.', 'Já volto com a resposta, prometo!'];
+let usadas = [];
+function semRepetir(l) { const livres = l.filter(x => !usadas.includes(x)); const f = pega(livres.length ? livres : l); usadas = [...usadas.slice(-5), f]; return f; }
+const SAUDACAO = 'Oi! Eu sou o Solzinho. Segure o microfone enquanto faz a sua pergunta, que eu procuro nos documentos pra você!';
+const SEM_MIC = 'Oi! Eu sou o Solzinho. Para conversar comigo falando, desligue a Busca local na barra lateral. Por enquanto, é só voltar e digitar a pergunta!';
+let temMic = true;
+
+async function abrir() {
+  if (estado === 'grande') return;
+  estado = 'grande'; balao.classList.remove('on');
+  sol.classList.add('grande'); fundo.classList.add('on'); doc.body.classList.add('sol-conversa');
+  quadro('surpreso'); await espera(650); quadro('feliz'); await espera(250);
+  painel.classList.toggle('sem-mic', !temMic); painel.classList.add('on');
+  if (!esperando) await falar(temMic ? SAUDACAO : SEM_MIC);
+}
+function fechar() {
+  pararGravacao(false);
+  speechSynthesis.cancel(); limparBoca(); clearInterval(tLegenda); falando = false; ocupado = false;
+  estado = 'canto'; painel.classList.remove('on'); sol.classList.remove('grande'); fundo.classList.remove('on');
+  doc.body.classList.remove('sol-conversa');
+  if (!esperando) { quadro('pisca'); setTimeout(() => quadro('aberto'), 500); }
+}
+function verResposta() {
+  fechar();
+  const msgs = doc.querySelectorAll('[data-testid="stChatMessage"]');
+  if (msgs.length) msgs[msgs.length - 1].scrollIntoView({behavior: 'smooth', block: 'start'});
+}
+let tQuase = [];
+async function pensar() {
+  esperando = true; sol.classList.add('pensando'); quadro('meio');
+  tQuase.forEach(clearTimeout); tQuase = [];
+  if (estado !== 'grande') { mostrarBalao('Deixa comigo! 🔎', 2500); return; }
+  await falar(semRepetir(ESPERA)); if (esperando) quadro('meio');
+  [8000, 20000, 32000].forEach(ms => tQuase.push(setTimeout(async () => {
+    if (esperando && !falando) { await falar(semRepetir(QUASE)); if (esperando) quadro('meio'); }
+  }, ms)));
+}
+async function responder(txt) {
+  esperando = false; tQuase.forEach(clearTimeout); sol.classList.remove('pensando');
+  if (estado === 'grande') await terminarFalaAtual();   // deixa terminar "Só um momento..." antes de responder
+  quadro('surpreso'); await espera(350);
+  if (estado === 'grande') await falar(txt);
+  else { quadro('feliz'); mostrarBalao('Respondi! ☀️', 3000); setTimeout(() => !falando && quadro('aberto'), 1200); }
+}
+// ---------------------------------------------------------------- segurar para falar
+// Grava no navegador enquanto o botão (ou a barra de espaço) estiver pressionado e entrega o áudio ao app
+// pelo campo escondido do Streamlit (key sol_mic): o app manda para a Groq virar texto.
+let fluxo = null, gravador = null, pedacos = [], inicioGravacao = 0, enviando = false;
+function campoAudio() { return doc.querySelector('[class*="st-key-sol_mic"] input[type=file]'); }
+function dicaPadrao() { dica.textContent = 'Segure para falar'; }
+async function comecarGravacao() {
+  if (gravador || enviando || estado !== 'grande' || !temMic) return;
+  speechSynthesis.cancel(); limparBoca(); clearInterval(tLegenda); falando = false; ocupado = false;
+  botaoFalar.classList.add('gravando'); quadro('surpreso'); dica.textContent = 'Estou ouvindo… solte para enviar';
+  legenda.textContent = '';
+  try {
+    if (!fluxo || !fluxo.active) fluxo = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true}});
+  } catch (e) {
+    botaoFalar.classList.remove('gravando'); quadro('aberto');
+    dica.textContent = 'Libere o microfone no Edge e tente de novo'; return;
+  }
+  if (!botaoFalar.classList.contains('gravando')) return;          // soltou antes de liberar o microfone
+  const tipo = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
+  pedacos = []; gravador = new MediaRecorder(fluxo, {mimeType: tipo});
+  gravador.ondataavailable = e => { if (e.data.size) pedacos.push(e.data); };
+  gravador.start(); inicioGravacao = performance.now(); quadro('aberto');
+}
+function pararGravacao(enviar = true) {
+  botaoFalar.classList.remove('gravando');
+  const g = gravador; gravador = null;
+  if (!g) { if (enviar) dicaPadrao(); return; }
+  const curto = performance.now() - inicioGravacao < 600;
+  g.onstop = () => {
+    if (!enviar) return dicaPadrao();
+    if (curto) { dica.textContent = 'Segure o botão enquanto fala 😉'; setTimeout(dicaPadrao, 2500); return; }
+    enviarAudio(new Blob(pedacos, {type: 'audio/webm'}));
+  };
+  g.stop();
+}
+function enviarAudio(blob) {
+  const campo = campoAudio();
+  if (!campo) { dica.textContent = 'Não achei o campo de áudio. Recarregue a página (F5).'; return; }
+  enviando = true; botaoFalar.classList.add('enviando'); dica.textContent = 'Entendendo a pergunta…';
+  const dt = new DataTransfer();
+  dt.items.add(new File([blob], `pergunta-${Date.now()}.webm`, {type: 'audio/webm'}));
+  campo.files = dt.files;
+  campo.dispatchEvent(new Event('change', {bubbles: true}));
+  setTimeout(() => { if (enviando) { enviando = false; botaoFalar.classList.remove('enviando'); dicaPadrao(); } }, 20000);
+}
+function fimEnvio() { enviando = false; botaoFalar.classList.remove('enviando'); dicaPadrao(); }
+botaoFalar.addEventListener('pointerdown', e => { e.preventDefault(); botaoFalar.setPointerCapture(e.pointerId); comecarGravacao(); });
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach(n => botaoFalar.addEventListener(n, () => { if (botaoFalar.classList.contains('gravando')) pararGravacao(true); }));
+addEventListener('keydown', e => {
+  if (e.code !== 'Space' || e.repeat || estado !== 'grande') return;
+  e.preventDefault(); comecarGravacao();
+});
+addEventListener('keyup', e => { if (e.code === 'Space' && estado === 'grande') { e.preventDefault(); pararGravacao(true); } });
+
+sol.addEventListener('click', abrir);
+fundo.addEventListener('click', fechar);
+painel.querySelector('#sol-fechar').addEventListener('click', fechar);
+painel.querySelector('#sol-ver').addEventListener('click', verResposta);
+
+// ---------------------------------------------------------------- comandos do app (cada id é atendido uma vez)
+const feitos = new Set(JSON.parse(sessionStorage.getItem('solFeitos') || '[]'));
+function cmd(c) {
+  if (!c || feitos.has(c.id)) return;
+  feitos.add(c.id); sessionStorage.setItem('solFeitos', JSON.stringify([...feitos].slice(-50)));
+  if (c.tipo !== 'config') fimEnvio();
+  if (c.tipo === 'config') temMic = c.texto === 'mic';
+  else if (c.tipo === 'pensar') pensar();
+  else if (c.tipo === 'responder') responder(c.texto);
+  else if (c.tipo === 'erro') { esperando = false; tQuase.forEach(clearTimeout); sol.classList.remove('pensando');
+    if (estado === 'grande') terminarFalaAtual().then(() => falar(c.texto)); else quadro('aberto'); }
+}
+window.solVivo = {cmd, abrir, fechar, enviarAudio};
+(window.__solFila || []).forEach(cmd); window.__solFila = [];
+})();

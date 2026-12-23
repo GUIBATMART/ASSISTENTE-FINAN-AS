@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Solzinho - Assistente de Finanças · CASSI</title>
+<link rel="icon" href="favicon.png">
+<style>
+  :root { --azul: #2B4592; --tinta: #52514e; }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.4rem;
+         font-family: "Segoe UI", system-ui, sans-serif; color: var(--tinta); background: #fff; }
+  img { width: 180px; }
+  /* Solzinho vivo (mesmos quadros do canto do app, em solzinho_vivo\): flutua, pisca e sorri enquanto o app sobe */
+  .sol { width: 210px; height: 210px; animation: flutua 3.2s ease-in-out infinite; }
+  .sol img { width: 100%; height: 100%; display: block; }
+  @keyframes flutua { 0%,100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-10px) rotate(2deg); } }
+  .pontos span { display: inline-block; width: 9px; height: 9px; margin: 0 4px; border-radius: 50%; background: var(--azul);
+                 animation: pula 1.2s ease-in-out infinite; }
+  .pontos span:nth-child(2) { animation-delay: .15s; } .pontos span:nth-child(3) { animation-delay: .3s; }
+  @keyframes pula { 0%,80%,100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-6px); } }
+  p { margin: 0; font-size: 1.05rem; }
+  .erro { color: #9C0006; max-width: 32rem; text-align: center; display: none; }
+</style>
+</head>
+<body>
+  <img src="logo_cassi.png" alt="CASSI">
+  <div class="sol"><img id="sol" src="solzinho_vivo/aberto.webp" alt="Solzinho"></div>
+  <div class="pontos" id="roda"><span></span><span></span><span></span></div>
+  <p id="msg">Abrindo o Solzinho - Assistente de Finanças…</p>
+  <p class="erro" id="erro">O app não respondeu. Feche esta janela e abra de novo pelo atalho.
+     Se continuar, envie o arquivo dados\app.log da pasta do app para o suporte.</p>
+<script>
+  // Solzinho vivo: pisca a cada 2–4 s e às vezes sorri ou pisca um olho.
+  (() => {
+    const img = document.getElementById("sol"), Q = {};
+    ["aberto", "meio", "fechado", "feliz", "pisca"].forEach(n => { Q[n] = new Image(); Q[n].src = `solzinho_vivo/${n}.webp`; });
+    Q.aberto.onerror = () => { img.src = "solzinho.png"; img.style.borderRadius = "50%"; };   // sem os quadros: imagem parada
+    const quadro = n => { if (Q[n].complete && Q[n].naturalWidth) img.src = Q[n].src; };
+    const espera = ms => new Promise(r => setTimeout(r, ms));
+    (async () => {
+      await espera(900); quadro("feliz"); await espera(1100); quadro("aberto");
+      while (true) {
+        await espera(2000 + Math.random() * 2000);
+        const r = Math.random();
+        if (r < .15) { quadro("feliz"); await espera(1000); }
+        else if (r < .25) { quadro("pisca"); await espera(400); }
+        else { quadro("meio"); await espera(60); quadro("fechado"); await espera(110); quadro("meio"); await espera(60); }
+        quadro("aberto");
+      }
+    })();
+  })();
+
+  // Espera o servidor local responder e troca para o app.
+  // mode "no-cors": só importa se a conexão abre (o servidor está no ar), não o conteúdo.
+  const URL_APP = "http://localhost:8503";
+  const inicio = Date.now();
+  async function tentar() {
+    try {
+      await fetch("http://127.0.0.1:8503/_stcore/health", { mode: "no-cors", cache: "no-store" });
+      location.replace(URL_APP);
+      return;
+    } catch (e) { /* ainda subindo */ }
+    if (Date.now() - inicio > 120000) {
+      document.getElementById("roda").style.display = "none";
+      document.getElementById("msg").style.display = "none";
+      document.getElementById("erro").style.display = "block";
+      return;
+    }
+    setTimeout(tentar, 700);
+  }
+  tentar();
+</script>
+</body>
+</html>
