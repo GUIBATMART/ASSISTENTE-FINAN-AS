@@ -46,6 +46,8 @@ css.textContent = `
 #sol-falar{width:78px;height:78px;border-radius:50%;border:0;cursor:pointer;background:#fff;color:#2b4592;box-shadow:0 4px 18px #0004;
   display:flex;align-items:center;justify-content:center;touch-action:none;user-select:none;transition:transform .15s,background .15s}
 #sol-falar svg{width:34px;height:34px;pointer-events:none}
+/* celular: segurar o microfone não seleciona texto nem abre o menu de copiar */
+#sol-painel,#sol-painel *,#sol-vivo,#sol-vivo *,#sol-fundo,body.sol-conversa{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #sol-falar:hover{transform:scale(1.05)}
 #sol-falar.gravando{background:#d93a3a;color:#fff;transform:scale(1.12);animation:solPulso 1s ease-in-out infinite}
 #sol-falar.enviando{background:#e4e9f7;cursor:wait}
@@ -375,6 +377,8 @@ function enviarAudio(blob, tipo = 'audio/webm') {
   setTimeout(() => { if (enviando) { enviando = false; botaoFalar.classList.remove('enviando'); dicaPadrao(); } }, 20000);
 }
 function fimEnvio() { enviando = false; botaoFalar.classList.remove('enviando'); dicaPadrao(); }
+['contextmenu', 'selectstart'].forEach(n => botaoFalar.addEventListener(n, e => e.preventDefault()));
+doc.addEventListener('selectstart', e => { if (estado === 'grande') e.preventDefault(); });
 botaoFalar.addEventListener('pointerdown', e => { e.preventDefault(); liberarVoz(); botaoFalar.setPointerCapture(e.pointerId); comecarGravacao(); });
 ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(n => botaoFalar.addEventListener(n, () => { if (botaoFalar.classList.contains('gravando')) pararGravacao(true); }));
 addEventListener('keydown', e => {
