@@ -331,7 +331,42 @@ async function responder(txt, pronta) {
 // ---------------------------------------------------------------- segurar para falar
 // Grava no navegador enquanto o botão (ou a barra de espaço) estiver pressionado e entrega o áudio ao app
 // pelo campo escondido do Streamlit (key sol_mic): o app manda para a Groq virar texto.
-let fluxo = null, gravador = null, pedacos = [], inicioGravacao = 0, enviando = false, tipoAudio = '';
+let fluxo = null, gravador = null, inicioGravacao = 0, enviando = false;
+// Grava em WAV (PCM 16 kHz, mono) pelo Web Audio, igual em todo navegador. O MediaRecorder do iPhone
+// gerava mp4 que chegava deformado ao reconhecimento de voz ("á miswfias").
+let ctxAudio = null;
+function prepararAudio() {                  // no próprio toque: o iPhone só libera o Web Audio num gesto
+  try {
+    ctxAudio = ctxAudio || new (window.AudioContext || window.webkitAudioContext)();
+    if (ctxAudio.state === 'suspended') ctxAudio.resume();
+  } catch (e) {}
+}
+function gravadorWav(f) {
+  if (!ctxAudio) prepararAudio();
+  const src = ctxAudio.createMediaStreamSource(f), proc = ctxAudio.createScriptProcessor(4096, 1, 1), blocos = [];
+  proc.onaudioprocess = e => blocos.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+  src.connect(proc); proc.connect(ctxAudio.destination);
+  return {parar() { proc.onaudioprocess = null; try { src.disconnect(); proc.disconnect(); } catch (e) {} return montarWav(blocos, ctxAudio.sampleRate); }};
+}
+function montarWav(blocos, taxa) {
+  const n = blocos.reduce((a, b) => a + b.length, 0), tudo = new Float32Array(n); let o = 0;
+  blocos.forEach(b => { tudo.set(b, o); o += b.length; });
+  const alvo = Math.min(16000, taxa), passo = taxa / alvo, m = Math.floor(n / passo), amostras = new Float32Array(m);
+  let pico = 0;
+  for (let i = 0; i < m; i++) {             // média de cada intervalo (reduz para 16 kHz sem chiado)
+    const ini = Math.floor(i * passo), fim = Math.max(ini + 1, Math.min(n, Math.floor((i + 1) * passo)));
+    let soma = 0; for (let j = ini; j < fim; j++) soma += tudo[j];
+    amostras[i] = soma / (fim - ini); pico = Math.max(pico, Math.abs(amostras[i]));
+  }
+  const ganho = pico > 0 ? Math.min(8, 0.9 / pico) : 1;   // voz baixa: aumenta o volume
+  const b = new ArrayBuffer(44 + m * 2), d = new DataView(b);
+  const s = (off, t) => [...t].forEach((c, i) => d.setUint8(off + i, c.charCodeAt(0)));
+  s(0, 'RIFF'); d.setUint32(4, 36 + m * 2, true); s(8, 'WAVE'); s(12, 'fmt '); d.setUint32(16, 16, true);
+  d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, alvo, true); d.setUint32(28, alvo * 2, true);
+  d.setUint16(32, 2, true); d.setUint16(34, 16, true); s(36, 'data'); d.setUint32(40, m * 2, true);
+  for (let i = 0; i < m; i++) d.setInt16(44 + i * 2, Math.max(-1, Math.min(1, amostras[i] * ganho)) * 0x7fff, true);
+  return {blob: new Blob([b], {type: 'audio/wav'}), pico, segundos: m / alvo};
+}
 function campoAudio() { return doc.querySelector('[class*="st-key-sol_mic"] input[type=file]'); }
 function dicaPadrao() { dica.textContent = 'Segure ou toque para falar'; }
 // Celular: segurar ou tocar. Tocar e soltar rápido (ou o aviso de permissão do microfone interromper o
@@ -347,18 +382,14 @@ async function comecarGravacao() {
   legenda.textContent = ''; modoToque = false; soltouCedo = false;
   try {
     pararFluxo();
-    fluxo = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true}});
+    fluxo = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
   } catch (e) {
     botaoFalar.classList.remove('gravando'); quadro('aberto');
     dica.textContent = 'Libere o microfone no navegador e tente de novo'; return;
   }
   if (!botaoFalar.classList.contains('gravando')) { pararFluxo(); return; }   // fechou a conversa enquanto isso
-  // Edge/Chrome/Android gravam em webm; iPhone/iPad (Safari e Chrome do iOS) só em mp4.
-  tipoAudio = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/aac'].find(t => MediaRecorder.isTypeSupported(t)) || '';
   try {
-    pedacos = []; gravador = tipoAudio ? new MediaRecorder(fluxo, {mimeType: tipoAudio}) : new MediaRecorder(fluxo);
-    gravador.ondataavailable = e => { if (e.data.size) pedacos.push(e.data); };
-    gravador.start();
+    gravador = gravadorWav(fluxo);
   } catch (e) {
     gravador = null; pararFluxo(); botaoFalar.classList.remove('gravando'); quadro('aberto');
     dica.textContent = 'Este navegador não deixou gravar. Digite a pergunta na caixa.'; return;
@@ -377,23 +408,19 @@ function pararGravacao(enviar = true) {
   botaoFalar.classList.remove('gravando'); clearTimeout(tAutoParar); modoToque = false;
   const g = gravador; gravador = null;
   if (!g) { pararFluxo(); if (enviar) dicaPadrao(); return; }
-  g.onstop = () => {
-    pararFluxo();
-    if (!enviar) return dicaPadrao();
-    const tipo = (tipoAudio || (pedacos[0] && pedacos[0].type) || 'audio/webm').split(';')[0];
-    const blob = new Blob(pedacos, {type: tipo});
-    if (blob.size < 1500) { dica.textContent = 'Não ouvi nada 🤔 Fale perto do celular e tente de novo.'; setTimeout(dicaPadrao, 3500); return; }
-    enviarAudio(blob, tipo);
-  };
-  g.stop();
+  const r = g.parar();
+  pararFluxo();
+  if (!enviar) return dicaPadrao();
+  if (r.segundos < 0.4 || r.pico < 0.01) { dica.textContent = 'Não ouvi nada 🤔 Fale perto do celular e tente de novo.'; setTimeout(dicaPadrao, 3500); return; }
+  enviarAudio(r.blob, 'audio/wav');
 }
 function enviarAudio(blob, tipo = 'audio/webm') {
   const campo = campoAudio();
   if (!campo) { dica.textContent = 'Não achei o campo de áudio. Recarregue a página (F5).'; return; }
   enviando = true; botaoFalar.classList.add('enviando'); dica.textContent = 'Entendendo a pergunta…';
   const dt = new DataTransfer();
-  const ext = /mp4|aac/.test(tipo) ? 'mp4' : 'webm';
-  dt.items.add(new File([blob], `pergunta-${Date.now()}.${ext}`, {type: ext === 'mp4' ? 'audio/mp4' : 'audio/webm'}));
+  const ext = /wav/.test(tipo) ? 'wav' : /mp4|aac/.test(tipo) ? 'mp4' : 'webm';
+  dt.items.add(new File([blob], `pergunta-${Date.now()}.${ext}`, {type: blob.type || tipo}));
   campo.files = dt.files;
   campo.dispatchEvent(new Event('change', {bubbles: true}));
   setTimeout(() => { if (enviando) { enviando = false; botaoFalar.classList.remove('enviando'); dicaPadrao(); } }, 20000);
@@ -402,7 +429,7 @@ function fimEnvio() { enviando = false; botaoFalar.classList.remove('enviando');
 ['contextmenu', 'selectstart'].forEach(n => botaoFalar.addEventListener(n, e => e.preventDefault()));
 doc.addEventListener('selectstart', e => { if (estado === 'grande') e.preventDefault(); });
 botaoFalar.addEventListener('pointerdown', e => {
-  e.preventDefault(); liberarVoz();
+  e.preventDefault(); liberarVoz(); prepararAudio();
   if (gravador && modoToque) { pararGravacao(true); return; }       // segundo toque: envia
   try { botaoFalar.setPointerCapture(e.pointerId); } catch (x) {}
   comecarGravacao();
@@ -410,7 +437,7 @@ botaoFalar.addEventListener('pointerdown', e => {
 ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(n => botaoFalar.addEventListener(n, soltar));
 addEventListener('keydown', e => {
   if (e.code !== 'Space' || e.repeat || estado !== 'grande') return;
-  e.preventDefault(); comecarGravacao();
+  e.preventDefault(); prepararAudio(); comecarGravacao();
 });
 addEventListener('keyup', e => { if (e.code === 'Space' && estado === 'grande') { e.preventDefault(); pararGravacao(true); } });
 
@@ -423,7 +450,7 @@ function pedirMicrofone() {
     .then(f => { micLiberado = true; f.getTracks().forEach(t => t.stop()); })
     .catch(() => { dica.textContent = 'Libere o microfone no navegador para falar comigo'; });
 }
-sol.addEventListener('click', () => { liberarVoz(); pedirMicrofone(); abrir(); });
+sol.addEventListener('click', () => { liberarVoz(); prepararAudio(); pedirMicrofone(); abrir(); });
 fundo.addEventListener('click', fechar);
 painel.querySelector('#sol-fechar').addEventListener('click', fechar);
 painel.querySelector('#sol-ver').addEventListener('click', verResposta);
