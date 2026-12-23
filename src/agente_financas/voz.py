@@ -4,10 +4,17 @@
   com as mesmas chaves do .env. O áudio não é gravado em disco.
 - resumo_falado(): versão curta da resposta para o Solzinho falar (2 ou 3 frases, sem
   citações, links nem tabela). O texto completo, com as fontes, continua na tela.
+- sintetizar()/fala_pronta(): só na versão hospedada, o áudio da fala na voz Antônio gerado no
+  servidor (o mesmo do Edge), para Safari e celular não usarem a voz feminina do aparelho.
 """
 from __future__ import annotations
 
+import asyncio
+import base64
+import os
 import re
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 
 import groq
 
@@ -83,3 +90,53 @@ def resumo_falado(texto: str, maximo: int = MAX_CARACTERES_FALA) -> str:
     if len(fala) < len(t) or tem_mais:  # cortou, ou havia citação, tabela ou fontes
         fala += " " + FECHO
     return fala
+
+
+# ---------------------------------------------------------------------------- voz gerada no servidor
+# Versão hospedada (AGENTE_FINANCAS_VOZ_SERVIDOR=1): Safari, iPhone e Android não têm a voz Antônio
+# do Edge e falavam com a voz feminina do aparelho. Aqui o servidor gera o áudio com a mesma voz
+# (serviço de leitura em voz alta da Microsoft, pelo pacote edge-tts) e manda pronto para o navegador,
+# com o tempo de cada palavra (a boca e a legenda acompanham). Sem o pacote ou sem resposta do
+# serviço, devolve None e o navegador usa a voz dele.
+VOZ_SERVIDOR = "pt-BR-AntonioNeural"
+TOM_SERVIDOR = os.getenv("AGENTE_FINANCAS_VOZ_TOM", "+45Hz")             # tom 2 do Edge (mais jovem)
+VELOCIDADE_SERVIDOR = os.getenv("AGENTE_FINANCAS_VOZ_VELOCIDADE", "+40%")  # velocidade 1,4 do Edge
+
+
+def sintetizar(texto: str, tom: str | None = None, velocidade: str | None = None) -> tuple[bytes, list] | None:
+    """Texto -> (mp3, [[início_ms, duração_ms, palavra], ...]) na voz Antônio; None se falhar."""
+    texto = (texto or "").strip()
+    if not texto:
+        return None
+    try:
+        import edge_tts
+    except ImportError:
+        return None
+
+    async def gerar() -> tuple[bytes, list]:
+        c = edge_tts.Communicate(texto, VOZ_SERVIDOR, rate=velocidade or VELOCIDADE_SERVIDOR,
+                                 pitch=tom or TOM_SERVIDOR, boundary="WordBoundary")
+        audio, palavras = bytearray(), []
+        async for parte in c.stream():
+            if parte["type"] == "audio":
+                audio += parte["data"]
+            elif parte["type"] == "WordBoundary":
+                palavras.append([parte["offset"] // 10_000, parte["duration"] // 10_000, parte["text"]])
+        return bytes(audio), palavras
+
+    try:  # numa thread própria: funciona com ou sem um loop asyncio rodando nesta
+        with ThreadPoolExecutor(1) as ex:
+            audio, palavras = ex.submit(asyncio.run, gerar()).result(timeout=30)
+    except Exception:
+        return None
+    return (audio, palavras) if audio else None
+
+
+@lru_cache(maxsize=64)
+def fala_pronta(texto: str) -> dict | None:
+    """Para mandar ao navegador: {"audio": data URL do mp3, "palavras": [...]} (guarda as últimas 64)."""
+    r = sintetizar(texto)
+    if not r:
+        return None
+    audio, palavras = r
+    return {"audio": "data:audio/mpeg;base64," + base64.b64encode(audio).decode(), "palavras": palavras}

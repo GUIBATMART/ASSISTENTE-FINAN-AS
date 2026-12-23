@@ -179,12 +179,36 @@ if token := st.session_state.pop("_gravar_acesso", None):
 
 
 # ---------------------------------------------------------------------------- Solzinho vivo
-def sol_cmd(tipo: str, texto: str = "") -> None:
+# Versão hospedada: a fala vem pronta do servidor na voz Antônio (a mesma do Edge), para Safari e
+# celular não usarem a voz feminina do aparelho. No app local, o Edge já tem a voz e fala sozinho.
+# Liga sozinha onde existem as frases fixas gravadas (só o pacote da versão hospedada as tem).
+PASTA_VOZ_FIXA = RAIZ / "app" / "static" / "solzinho_vivo" / "voz_servidor"  # gerada por preparar_hospedagem.py
+VOZ_SERVIDOR = (os.getenv("AGENTE_FINANCAS_VOZ_SERVIDOR") == "1"
+                or (PASTA_VOZ_FIXA / "manifesto.json").exists())
+
+
+def falas_fixas() -> dict | None:
+    """Frases fixas do Solzinho (saudação, espera) já gravadas: {base, fixas: {frase: arquivo}}."""
+    try:
+        return {"base": "app/static/solzinho_vivo/voz_servidor/",
+                "fixas": json.loads((PASTA_VOZ_FIXA / "manifesto.json").read_text(encoding="utf-8"))}
+    except (OSError, ValueError):
+        return None
+
+
+def sol_cmd(tipo: str, texto: str = "", falar: bool = False, extra: dict | None = None) -> None:
     """Manda um comando para o Solzinho da tela (pensar, responder, erro). Cada um tem um id,
-    e a tela atende cada id uma vez só (o script pode rodar de novo quando a tela redesenha)."""
+    e a tela atende cada id uma vez só (o script pode rodar de novo quando a tela redesenha).
+    `falar`: na versão hospedada, vai junto o áudio pronto da fala."""
     n = st.session_state["_sol_n"] = st.session_state.get("_sol_n", 0) + 1
     sessao = st.session_state.setdefault("_sol_sessao", os.urandom(4).hex())
-    c = json.dumps({"id": f"{sessao}-{n}", "tipo": tipo, "texto": texto}, ensure_ascii=False)
+    cmd = {"id": f"{sessao}-{n}", "tipo": tipo, "texto": texto}
+    if extra:
+        cmd["voz"] = extra
+    elif falar and VOZ_SERVIDOR and texto:
+        if pronta := voz.fala_pronta(texto):
+            cmd["voz"] = pronta
+    c = json.dumps(cmd, ensure_ascii=False)
     c = c.replace("</", "<\\/")  # o texto não fecha a tag <script>
     st.sidebar.html(f"<script>(c=>window.solVivo?solVivo.cmd(c):(window.__solFila=window.__solFila||[]).push(c))({c})</script>",
                     unsafe_allow_javascript=True)
@@ -422,7 +446,7 @@ for m in conversa:
 # (o navegador só libera o microfone em localhost). O áudio vai para a Groq virar texto e não é gravado.
 falou = None
 MIC = usar_ia and (LOCAL or MIC_REMOTO)
-sol_cmd("config", "mic" if MIC else "sem_mic")
+sol_cmd("config", "mic" if MIC else "sem_mic", extra=falas_fixas() if VOZ_SERVIDOR else None)
 if MIC:
     audio = st.file_uploader("Pergunta falada", type=["webm", "ogg", "wav", "m4a", "mp4"], key="sol_mic",
                              label_visibility="collapsed")
@@ -432,9 +456,9 @@ if MIC:
         try:
             falou = voz.transcrever(cfg.chaves_api, audio.getvalue(), audio.name) or None
             if not falou:
-                sol_cmd("erro", "Não consegui ouvir direito. Pode repetir a pergunta?")
+                sol_cmd("erro", "Não consegui ouvir direito. Pode repetir a pergunta?", falar=True)
         except Exception:
-            sol_cmd("erro", "Não consegui transformar o áudio em texto agora. Tente de novo ou digite a pergunta.")
+            sol_cmd("erro", "Não consegui transformar o áudio em texto agora. Tente de novo ou digite a pergunta.", falar=True)
 
 pergunta = st.chat_input("Pergunte sobre uma regra ou procedimento...") or falou
 if not pergunta:
@@ -530,7 +554,7 @@ with st.chat_message("assistant", avatar=AVATAR):
     if erro:  # fora do quadro de status, para a mensagem ficar visível
         conversa.pop()  # a pergunta volta a poder ser feita
         st.error(erro)
-        sol_cmd("erro", "Ops, deu um problema na consulta. Deixei a mensagem na tela.")
+        sol_cmd("erro", "Ops, deu um problema na consulta. Deixei a mensagem na tela.", falar=True)
         st.stop()
 
     desenhar_uso(registrar_uso(cfg.caminho_uso, r, agente.limite))
@@ -538,6 +562,6 @@ with st.chat_message("assistant", avatar=AVATAR):
     st.markdown(r.texto)
     mostrar_fontes(fontes, r.links)
     conversa.append({"papel": "assistant", "texto": r.texto, "fontes": fontes, "links": dict(r.links)})
-    sol_cmd("responder", voz.resumo_falado(r.texto))  # versão curta, falada só no modo conversa
+    sol_cmd("responder", voz.resumo_falado(r.texto), falar=True)  # versão curta, falada só no modo conversa
     if cfg.registrar_perguntas:
         registrar_auditoria(cfg.caminho_auditoria, usuario, pergunta, r, "ia_web" if usar_web else "ia")

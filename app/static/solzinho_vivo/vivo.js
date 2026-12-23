@@ -21,7 +21,8 @@ css.textContent = `
 #sol-vivo .flutua{width:100%;height:100%;animation:solFlutua 3.2s ease-in-out infinite}
 #sol-vivo img{width:100%;height:100%;display:block;user-select:none;-webkit-user-drag:none;transition:transform .35s}
 #sol-vivo.grande{top:calc(50% - 300px);right:calc(50% - 170px);width:340px;height:340px;cursor:default}
-@media (max-width:640px){#sol-vivo:not(.grande){top:8px;right:10px;width:76px;height:76px}#sol-vivo.grande{top:calc(50% - 250px);right:calc(50% - 120px);width:240px;height:240px}}
+@media (max-width:640px){#sol-vivo:not(.grande){top:8px;right:10px;width:76px;height:76px}#sol-vivo.grande{top:calc(50% - 250px);right:calc(50% - 120px);width:240px;height:240px}
+  #sol-painel{top:calc(50% + 85px)}.sol-botoes{margin-top:22px!important}}
 #sol-vivo.pensando .flutua{animation:solPensa 1.6s ease-in-out infinite}
 #sol-vivo.bocejando img{transform:scale(1.02,1.04)}
 #sol-vivo:not(.grande):hover img{transform:scale(1.08)}
@@ -118,13 +119,14 @@ sol.addEventListener('mouseenter', () => { if (estado === 'canto') expressao('fe
 // Antônio (Edge no computador): tom 2, velocidade 1,4. Outras vozes (celular: a voz em português do
 // aparelho) soam finas e corridas assim, então usam tom e velocidade mais perto do normal.
 let TAXA = 1.4, TOM = 2, MS_SILABA = 175 / TAXA;   // ~125 ms por sílaba
+window.__msSilaba = MS_SILABA;
 let voz = null;
 function acharVoz() {
   const vs = speechSynthesis.getVoices();
   const antonio = vs.find(v => /ant[oô]nio/i.test(v.name) && /online/i.test(v.name));
   voz = antonio || vs.find(v => /^pt[-_]BR$/i.test(v.lang)) || vs.find(v => /^pt/i.test(v.lang)) || null;
   [TAXA, TOM] = antonio ? [1.4, 2] : [1.1, 1.2];
-  MS_SILABA = 175 / TAXA;
+  MS_SILABA = window.__msSilaba = 175 / TAXA;
 }
 speechSynthesis.onvoiceschanged = acharVoz; acharVoz();
 // iPhone/iPad: o navegador só deixa falar se a primeira fala começar dentro do toque do usuário.
@@ -134,6 +136,27 @@ function liberarVoz() {
   if (vozLiberada) return;
   vozLiberada = true;
   try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.lang = 'pt-BR'; speechSynthesis.speak(u); } catch (e) {}
+  try { som.src = silencio(); som.play().catch(() => {}); } catch (e) {}
+}
+// ---------------------------------------------------------------- voz gerada no servidor (versão hospedada)
+// Safari, iPhone e Android não têm a voz Antônio do Edge. Na versão hospedada o app manda o áudio pronto
+// (mp3 na mesma voz) com o tempo de cada palavra; a boca e a legenda acompanham o áudio. Sem áudio pronto
+// (app local, ou o serviço de voz não respondeu), fala com a voz do navegador, como antes.
+let vozServidor = null;                     // {base: pasta dos áudios fixos, fixas: {frase: arquivo}}
+const som = new Audio(); som.preload = 'auto';
+let acabarSom = null;
+function silencio() {                       // 0,05 s de silêncio (WAV) para destravar o áudio no iPhone
+  const n = 400, b = new ArrayBuffer(44 + n), d = new DataView(b);
+  const s = (o, t) => [...t].forEach((c, i) => d.setUint8(o + i, c.charCodeAt(0)));
+  s(0, 'RIFF'); d.setUint32(4, 36 + n, true); s(8, 'WAVE'); s(12, 'fmt '); d.setUint32(16, 16, true);
+  d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, 8000, true); d.setUint32(28, 8000, true);
+  d.setUint16(32, 1, true); d.setUint16(34, 8, true); s(36, 'data'); d.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) d.setUint8(44 + i, 128);
+  return URL.createObjectURL(new Blob([b], {type: 'audio/wav'}));
+}
+function calar() {                          // para qualquer fala (do navegador ou do áudio pronto)
+  try { speechSynthesis.cancel(); } catch (e) {}
+  if (acabarSom) acabarSom(); else som.pause();
 }
 let tBoca = [], tReserva;
 function limparBoca() { tBoca.forEach(clearTimeout); tBoca = []; clearInterval(tReserva); }
@@ -146,8 +169,9 @@ function silabas(p) {
   if (/^\d+$/.test(p)) return Array(Math.min(6, p.length * 2)).fill('a');
   const g = p.match(/[aeiouáéíóúâêôãõàü]+/g); return g && g.length ? g : ['e'];
 }
-function animarPalavra(palavra) {           // abre e fecha uma vez por sílaba; fecha entre as palavras
+function animarPalavra(palavra, duracao) { // abre e fecha uma vez por sílaba; fecha entre as palavras
   limparBoca(); const s = silabas(palavra);
+  const MS_SILABA = duracao ? Math.max(70, Math.min(260, duracao / s.length)) : window.__msSilaba || 125;
   s.forEach((v, i) => {
     tBoca.push(setTimeout(() => quadro(abertura(v)), i * MS_SILABA));
     tBoca.push(setTimeout(() => quadro('fala1'), (i + .6) * MS_SILABA));
@@ -173,8 +197,53 @@ function mostrarTrecho(t) { if (legenda.textContent !== t) legenda.textContent =
 // Promessa da fala em andamento: a resposta espera a frase de espera terminar em vez de cortá-la.
 let falaAtual = Promise.resolve();
 function terminarFalaAtual() { return Promise.race([falaAtual, espera(20000)]); }   // limite: nunca trava a resposta
-function falar(txt) {
-  return falaAtual = new Promise(fim => {
+function falar(txt, pronta) {
+  const fixa = !pronta && vozServidor && vozServidor.fixas && vozServidor.fixas[txt];
+  if (pronta || fixa) return falaAtual = tocar(txt, pronta, fixa);
+  return falaAtual = falarNavegador(txt);
+}
+function tocar(txt, pronta, fixa) {
+  return new Promise(async fim => {
+    calar(); limparBoca(); clearInterval(tLegenda);
+    let v = pronta;
+    if (!v) {
+      try { v = await (await fetch(vozServidor.base + fixa + '.json')).json(); v.audio = vozServidor.base + fixa + '.mp3'; }
+      catch (e) { v = null; }
+    }
+    if (!v || !v.audio) { falarNavegador(txt).then(fim); return; }
+    const partes = trechos(txt); let parte = 0;
+    mostrarTrecho(partes[0] ? partes[0].texto : '');
+    let pos = 0;                            // posição de cada palavra no texto (para a legenda)
+    const pal = (v.palavras || []).map(([ini, dur, p]) => {
+      const i = txt.indexOf(p, pos); if (i >= 0) pos = i + p.length; return {ini, dur, p, i: i >= 0 ? i : pos};
+    });
+    let prox = 0, raf = 0, terminou = false;
+    const acabou = () => {
+      if (terminou) return; terminou = true; acabarSom = null; cancelAnimationFrame(raf);
+      som.onplaying = som.onended = som.onerror = null;
+      limparBoca(); clearInterval(tLegenda); falando = false; ocupado = false; quadro(esperando ? 'meio' : 'feliz');
+      setTimeout(() => { if (!falando && !esperando) quadro('aberto'); }, 800); fim();
+    };
+    acabarSom = () => { som.pause(); acabou(); };
+    const passo = () => {
+      const t = som.currentTime * 1000;
+      while (prox < pal.length && pal[prox].ini <= t) {
+        const w = pal[prox++]; animarPalavra(w.p, w.dur);
+        while (parte < partes.length - 1 && w.i >= partes[parte + 1].ini) parte++;
+        mostrarTrecho(partes[parte].texto);
+      }
+      if (!terminou) raf = requestAnimationFrame(passo);
+    };
+    som.onplaying = () => { falando = true; ocupado = true; quadro('aberto'); cancelAnimationFrame(raf); raf = requestAnimationFrame(passo); };
+    som.onended = acabou; som.onerror = acabou;
+    som.src = v.audio;
+    const tocando = som.play();
+    if (tocando) tocando.catch(acabou);
+  });
+}
+function falarNavegador(txt) {
+  return new Promise(fim => {
+    if (acabarSom) acabarSom();             // havia um áudio pronto tocando
     // cancel() seguido de speak() na hora faz o iPhone engolir a fala nova: só cancela se havia fala.
     const interrompeu = speechSynthesis.speaking || speechSynthesis.pending;
     if (interrompeu) speechSynthesis.cancel();
@@ -230,7 +299,7 @@ async function abrir() {
 }
 function fechar() {
   pararGravacao(false);
-  speechSynthesis.cancel(); limparBoca(); clearInterval(tLegenda); falando = false; ocupado = false;
+  calar(); limparBoca(); clearInterval(tLegenda); falando = false; ocupado = false;
   estado = 'canto'; painel.classList.remove('on'); sol.classList.remove('grande'); fundo.classList.remove('on');
   doc.body.classList.remove('sol-conversa');
   if (!esperando) { quadro('pisca'); setTimeout(() => quadro('aberto'), 500); }
@@ -250,11 +319,11 @@ async function pensar() {
     if (esperando && !falando) { await falar(semRepetir(QUASE)); if (esperando) quadro('meio'); }
   }, ms)));
 }
-async function responder(txt) {
+async function responder(txt, pronta) {
   esperando = false; tQuase.forEach(clearTimeout); sol.classList.remove('pensando');
   if (estado === 'grande') await terminarFalaAtual();   // deixa terminar "Só um momento..." antes de responder
   quadro('surpreso'); await espera(350);
-  if (estado === 'grande') await falar(txt);
+  if (estado === 'grande') await falar(txt, pronta);
   else { quadro('feliz'); mostrarBalao('Respondi! ☀️', 3000); setTimeout(() => !falando && quadro('aberto'), 1200); }
 }
 // ---------------------------------------------------------------- segurar para falar
@@ -265,7 +334,7 @@ function campoAudio() { return doc.querySelector('[class*="st-key-sol_mic"] inpu
 function dicaPadrao() { dica.textContent = 'Segure para falar'; }
 async function comecarGravacao() {
   if (gravador || enviando || estado !== 'grande' || !temMic) return;
-  speechSynthesis.cancel(); limparBoca(); clearInterval(tLegenda); falando = false; ocupado = false;
+  calar(); limparBoca(); clearInterval(tLegenda); falando = false; ocupado = false;
   botaoFalar.classList.add('gravando'); quadro('surpreso'); dica.textContent = 'Estou ouvindo… solte para enviar';
   legenda.textContent = '';
   try {
@@ -325,11 +394,11 @@ function cmd(c) {
   if (!c || feitos.has(c.id)) return;
   feitos.add(c.id); sessionStorage.setItem('solFeitos', JSON.stringify([...feitos].slice(-50)));
   if (c.tipo !== 'config') fimEnvio();
-  if (c.tipo === 'config') temMic = c.texto === 'mic';
+  if (c.tipo === 'config') { temMic = c.texto === 'mic'; if (c.voz) vozServidor = c.voz; }
   else if (c.tipo === 'pensar') pensar();
-  else if (c.tipo === 'responder') responder(c.texto);
+  else if (c.tipo === 'responder') responder(c.texto, c.voz);
   else if (c.tipo === 'erro') { esperando = false; tQuase.forEach(clearTimeout); sol.classList.remove('pensando');
-    if (estado === 'grande') terminarFalaAtual().then(() => falar(c.texto)); else quadro('aberto'); }
+    if (estado === 'grande') terminarFalaAtual().then(() => falar(c.texto, c.voz)); else quadro('aberto'); }
 }
 window.solVivo = {cmd, abrir, fechar, enviarAudio};
 (window.__solFila || []).forEach(cmd); window.__solFila = [];
