@@ -119,7 +119,18 @@ st.markdown(
     "padding:.3rem 1.5rem;font-size:.75rem;color:#8a8f99;background:#ffffffe6;z-index:1000;}"
     "[data-testid='stMainBlockContainer']{padding-bottom:3rem;}"
     # A caixa de pergunta fica presa embaixo e cobria o rodapé: sobe um pouco para ele aparecer.
-    "[data-testid='stBottomBlockContainer']{padding-bottom:2.2rem;}</style>"
+    "[data-testid='stBottomBlockContainer']{padding-bottom:2.2rem;}"
+    # Campo escondido que recebe o áudio do microfone do Solzinho: some já no primeiro desenho da tela
+    # (antes ficava visível até o script do Solzinho carregar).
+    "[class*='st-key-sol_mic']{display:none!important;}"
+    # Celular: título e convite menores; o título não passa por baixo do Solzinho do canto.
+    "@media (max-width:640px){"
+    "h1{font-size:1.65rem!important;line-height:1.2!important;padding-right:84px;}"
+    ".aviso-inicio{padding:1rem 1.1rem;font-size:.98rem;}"
+    ".aviso-inicio .ai-titulo{font-size:1.2rem;}"
+    # O Streamlit Cloud põe o selo dele no canto de baixo: caixa de pergunta e rodapé sobem para não ficar por baixo.
+    ".rodape{text-align:left;padding:.3rem 1rem;bottom:2.6rem;background:transparent;}"
+    "[data-testid='stBottomBlockContainer']{padding-bottom:4.6rem;}}</style>"
     "<div class='rodape'>Desenvolvido por Guilherme Batista Martins (Cast)</div>",
     unsafe_allow_html=True,
 )
@@ -168,7 +179,7 @@ if SOL_VIVO_JS.exists():
     _v = int(SOL_VIVO_JS.stat().st_mtime)
     st.sidebar.html(
         "<script>if(!window.solVivo&&!window.__solCarregando){window.__solCarregando=1;"
-        f"fetch('/app/static/solzinho_vivo/vivo.js?v={_v}').then(r=>r.text()).then(t=>{{"
+        f"fetch('app/static/solzinho_vivo/vivo.js?v={_v}').then(r=>r.text()).then(t=>{{"
         "const s=document.createElement('script');s.textContent=t;document.head.appendChild(s);})"
         ".catch(()=>{window.__solCarregando=0;});}</script>",
         unsafe_allow_javascript=True)

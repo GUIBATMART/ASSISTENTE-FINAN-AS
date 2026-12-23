@@ -6,7 +6,8 @@
    Injetado pelo app/Assistente.py (st.html); roda uma vez só por página. */
 (() => {
 if (window.solVivo) return;
-const BASE = '/app/static/solzinho_vivo/';
+// Caminho relativo: funciona no app local (raiz) e no Streamlit Cloud (que serve o app num subcaminho).
+const BASE = 'app/static/solzinho_vivo/';
 const Q = ['aberto','meio','fechado','pisca','feliz','surpreso','boceja1','boceja2','sono','fala1','fala2','fala3','fala4','fala5'];
 const cache = {}; Q.forEach(n => { const i = new Image(); i.src = BASE + n + '.webp'; cache[n] = i; });
 const doc = document;
@@ -20,6 +21,7 @@ css.textContent = `
 #sol-vivo .flutua{width:100%;height:100%;animation:solFlutua 3.2s ease-in-out infinite}
 #sol-vivo img{width:100%;height:100%;display:block;user-select:none;-webkit-user-drag:none;transition:transform .35s}
 #sol-vivo.grande{top:calc(50% - 300px);right:calc(50% - 170px);width:340px;height:340px;cursor:default}
+@media (max-width:640px){#sol-vivo:not(.grande){top:56px;right:12px;width:76px;height:76px}#sol-vivo.grande{top:calc(50% - 250px);right:calc(50% - 120px);width:240px;height:240px}}
 #sol-vivo.pensando .flutua{animation:solPensa 1.6s ease-in-out infinite}
 #sol-vivo.bocejando img{transform:scale(1.02,1.04)}
 #sol-vivo:not(.grande):hover img{transform:scale(1.08)}
@@ -109,13 +111,26 @@ const DICAS = ['Posso ajudar? Clique em mim! ☀️', 'Pode perguntar falando: c
 sol.addEventListener('mouseenter', () => { if (estado === 'canto') expressao('feliz', 1000); });
 
 // ---------------------------------------------------------------- voz com boca sincronizada
-const TAXA = 1.4, MS_SILABA = 175 / TAXA;   // ~125 ms por sílaba
+// Antônio (Edge no computador): tom 2, velocidade 1,4. Outras vozes (celular: a voz em português do
+// aparelho) soam finas e corridas assim, então usam tom e velocidade mais perto do normal.
+let TAXA = 1.4, TOM = 2, MS_SILABA = 175 / TAXA;   // ~125 ms por sílaba
 let voz = null;
 function acharVoz() {
   const vs = speechSynthesis.getVoices();
-  voz = vs.find(v => /ant[oô]nio/i.test(v.name) && /online/i.test(v.name)) || vs.find(v => v.lang === 'pt-BR') || null;
+  const antonio = vs.find(v => /ant[oô]nio/i.test(v.name) && /online/i.test(v.name));
+  voz = antonio || vs.find(v => /^pt[-_]BR$/i.test(v.lang)) || vs.find(v => /^pt/i.test(v.lang)) || null;
+  [TAXA, TOM] = antonio ? [1.4, 2] : [1.1, 1.2];
+  MS_SILABA = 175 / TAXA;
 }
 speechSynthesis.onvoiceschanged = acharVoz; acharVoz();
+// iPhone/iPad: o navegador só deixa falar se a primeira fala começar dentro do toque do usuário.
+// Uma fala vazia e muda no próprio toque destrava as próximas (que vêm depois de animações e da resposta).
+let vozLiberada = false;
+function liberarVoz() {
+  if (vozLiberada) return;
+  vozLiberada = true;
+  try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.lang = 'pt-BR'; speechSynthesis.speak(u); } catch (e) {}
+}
 let tBoca = [], tReserva;
 function limparBoca() { tBoca.forEach(clearTimeout); tBoca = []; clearInterval(tReserva); }
 function abertura(v) {
@@ -156,13 +171,16 @@ let falaAtual = Promise.resolve();
 function terminarFalaAtual() { return Promise.race([falaAtual, espera(20000)]); }   // limite: nunca trava a resposta
 function falar(txt) {
   return falaAtual = new Promise(fim => {
-    speechSynthesis.cancel(); limparBoca(); clearInterval(tLegenda);
+    // cancel() seguido de speak() na hora faz o iPhone engolir a fala nova: só cancela se havia fala.
+    const interrompeu = speechSynthesis.speaking || speechSynthesis.pending;
+    if (interrompeu) speechSynthesis.cancel();
+    limparBoca(); clearInterval(tLegenda);
     if (!txt) return fim();
     const partes = trechos(txt); let parte = 0;
     mostrarTrecho(partes[0] ? partes[0].texto : '');
     const u = new SpeechSynthesisUtterance(txt);
     if (voz) { u.voice = voz; u.lang = voz.lang; } else u.lang = 'pt-BR';
-    u.pitch = 2; u.rate = TAXA;
+    u.pitch = TOM; u.rate = TAXA;
     let avisou = false;
     u.onstart = () => {
       falando = true; ocupado = true; quadro('aberto');
@@ -182,7 +200,8 @@ function falar(txt) {
     const acabou = () => { limparBoca(); clearInterval(tLegenda); falando = false; ocupado = false; quadro(esperando ? 'meio' : 'feliz');
       setTimeout(() => { if (!falando && !esperando) quadro('aberto'); }, 800); fim(); };
     u.onend = acabou; u.onerror = acabou;
-    speechSynthesis.speak(u);
+    speechSynthesis.resume();   // Chrome/iPhone às vezes deixam a fila pausada
+    if (interrompeu) setTimeout(() => speechSynthesis.speak(u), 120); else speechSynthesis.speak(u);
   });
 }
 
@@ -237,7 +256,7 @@ async function responder(txt) {
 // ---------------------------------------------------------------- segurar para falar
 // Grava no navegador enquanto o botão (ou a barra de espaço) estiver pressionado e entrega o áudio ao app
 // pelo campo escondido do Streamlit (key sol_mic): o app manda para a Groq virar texto.
-let fluxo = null, gravador = null, pedacos = [], inicioGravacao = 0, enviando = false;
+let fluxo = null, gravador = null, pedacos = [], inicioGravacao = 0, enviando = false, tipoAudio = '';
 function campoAudio() { return doc.querySelector('[class*="st-key-sol_mic"] input[type=file]'); }
 function dicaPadrao() { dica.textContent = 'Segure para falar'; }
 async function comecarGravacao() {
@@ -249,11 +268,12 @@ async function comecarGravacao() {
     if (!fluxo || !fluxo.active) fluxo = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true}});
   } catch (e) {
     botaoFalar.classList.remove('gravando'); quadro('aberto');
-    dica.textContent = 'Libere o microfone no Edge e tente de novo'; return;
+    dica.textContent = 'Libere o microfone no navegador e tente de novo'; return;
   }
   if (!botaoFalar.classList.contains('gravando')) return;          // soltou antes de liberar o microfone
-  const tipo = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
-  pedacos = []; gravador = new MediaRecorder(fluxo, {mimeType: tipo});
+  // Edge/Chrome/Android gravam em webm; iPhone/iPad (Safari e Chrome do iOS) só em mp4.
+  tipoAudio = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/aac'].find(t => MediaRecorder.isTypeSupported(t)) || '';
+  pedacos = []; gravador = tipoAudio ? new MediaRecorder(fluxo, {mimeType: tipoAudio}) : new MediaRecorder(fluxo);
   gravador.ondataavailable = e => { if (e.data.size) pedacos.push(e.data); };
   gravador.start(); inicioGravacao = performance.now(); quadro('aberto');
 }
@@ -265,22 +285,24 @@ function pararGravacao(enviar = true) {
   g.onstop = () => {
     if (!enviar) return dicaPadrao();
     if (curto) { dica.textContent = 'Segure o botão enquanto fala 😉'; setTimeout(dicaPadrao, 2500); return; }
-    enviarAudio(new Blob(pedacos, {type: 'audio/webm'}));
+    const tipo = (tipoAudio || (pedacos[0] && pedacos[0].type) || 'audio/webm').split(';')[0];
+    enviarAudio(new Blob(pedacos, {type: tipo}), tipo);
   };
   g.stop();
 }
-function enviarAudio(blob) {
+function enviarAudio(blob, tipo = 'audio/webm') {
   const campo = campoAudio();
   if (!campo) { dica.textContent = 'Não achei o campo de áudio. Recarregue a página (F5).'; return; }
   enviando = true; botaoFalar.classList.add('enviando'); dica.textContent = 'Entendendo a pergunta…';
   const dt = new DataTransfer();
-  dt.items.add(new File([blob], `pergunta-${Date.now()}.webm`, {type: 'audio/webm'}));
+  const ext = /mp4|aac/.test(tipo) ? 'mp4' : 'webm';
+  dt.items.add(new File([blob], `pergunta-${Date.now()}.${ext}`, {type: ext === 'mp4' ? 'audio/mp4' : 'audio/webm'}));
   campo.files = dt.files;
   campo.dispatchEvent(new Event('change', {bubbles: true}));
   setTimeout(() => { if (enviando) { enviando = false; botaoFalar.classList.remove('enviando'); dicaPadrao(); } }, 20000);
 }
 function fimEnvio() { enviando = false; botaoFalar.classList.remove('enviando'); dicaPadrao(); }
-botaoFalar.addEventListener('pointerdown', e => { e.preventDefault(); botaoFalar.setPointerCapture(e.pointerId); comecarGravacao(); });
+botaoFalar.addEventListener('pointerdown', e => { e.preventDefault(); liberarVoz(); botaoFalar.setPointerCapture(e.pointerId); comecarGravacao(); });
 ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(n => botaoFalar.addEventListener(n, () => { if (botaoFalar.classList.contains('gravando')) pararGravacao(true); }));
 addEventListener('keydown', e => {
   if (e.code !== 'Space' || e.repeat || estado !== 'grande') return;
@@ -288,7 +310,7 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => { if (e.code === 'Space' && estado === 'grande') { e.preventDefault(); pararGravacao(true); } });
 
-sol.addEventListener('click', abrir);
+sol.addEventListener('click', () => { liberarVoz(); abrir(); });
 fundo.addEventListener('click', fechar);
 painel.querySelector('#sol-fechar').addEventListener('click', fechar);
 painel.querySelector('#sol-ver').addEventListener('click', verResposta);
