@@ -1,21 +1,18 @@
-<!-- Solzinho vivo da tela de senha: flutua, pisca, sorri e boceja (mesmos quadros do canto do app). -->
+<!-- Solzinho vivo da tela de senha: flutua, pisca, sorri e boceja (mesmos quadros do canto do app), sem falas. -->
 <style>
   .sol-senha{display:flex;flex-direction:column;align-items:center;margin-top:1.6rem;gap:.4rem}
   .sol-senha .flutua{width:170px;height:170px;animation:solSenhaFlutua 3.2s ease-in-out infinite}
   .sol-senha img{width:100%;height:100%;display:block;user-select:none;-webkit-user-drag:none;transition:transform .35s}
   .sol-senha img.bocejando{transform:scale(1.02,1.04)}
-  .sol-senha .balao{min-height:1.6rem;font:600 15px 'Source Sans',sans-serif;color:#2b4592;opacity:0;transition:opacity .35s}
-  .sol-senha .balao.on{opacity:1}
   @keyframes solSenhaFlutua{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-10px) rotate(2deg)}}
   @media (max-width:640px){.sol-senha .flutua{width:130px;height:130px}}
 </style>
 <div class="sol-senha">
   <div class="flutua"><img id="sol-senha-img" src="app/static/solzinho_vivo/aberto.webp" alt="Solzinho"></div>
-  <div class="balao" id="sol-senha-balao"></div>
 </div>
 <script>
 (() => {
-  const img = document.getElementById('sol-senha-img'), balao = document.getElementById('sol-senha-balao');
+  const img = document.getElementById('sol-senha-img');
   if (!img || img.dataset.vivo) return;
   img.dataset.vivo = '1';
   const BASE = 'app/static/solzinho_vivo/', Q = {};
@@ -25,17 +22,16 @@
   const espera = ms => new Promise(r => setTimeout(r, ms));
   const rand = (a, b) => a + Math.random() * (b - a);
   let ocupado = false;
-  function falar(txt, ms) { balao.textContent = txt; balao.classList.add('on'); setTimeout(() => balao.classList.remove('on'), ms); }
   async function piscar() { quadro('meio'); await espera(60); quadro('fechado'); await espera(110); quadro('meio'); await espera(60); quadro('aberto'); }
   async function bocejar() {
-    ocupado = true; falar('Aaahhh… 🥱', 2600);
+    ocupado = true;
     quadro('meio'); await espera(250); quadro('boceja1'); await espera(300);
     img.classList.add('bocejando'); quadro('boceja2'); await espera(1500);
     img.classList.remove('bocejando'); quadro('boceja1'); await espera(250); quadro('sono'); await espera(700);
     quadro('meio'); await espera(150); quadro('aberto'); ocupado = false;
   }
   (async () => {                                            // pisca a cada 2–5 s; às vezes sorri ou pisca um olho
-    await espera(900); quadro('feliz'); falar('Oi! Digite a senha pra gente conversar ☀️', 3500); await espera(1200); quadro('aberto');
+    await espera(900); quadro('feliz'); await espera(1200); quadro('aberto');
     while (vivo()) {
       await espera(rand(2000, 5000)); if (ocupado || !vivo()) continue;
       const r = Math.random();
